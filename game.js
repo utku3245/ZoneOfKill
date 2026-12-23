@@ -10,7 +10,17 @@ const DIFFS = [
   { acc: 0.34, dmg: 10, react: 0.5,  rate: 0.15, speed: 5.0 }, // Normal
   { acc: 0.48, dmg: 12, react: 0.28, rate: 0.12, speed: 5.8 }, // Zor
 ];
-const WIN_SCORE = 3;
+// ---------------- OYUN MODLARI ----------------
+const MODES = {
+  classic: { name: 'KLASİK',      win: 3, desc: '3 raunt kazanan maçı alır. Kendi silahlarınla oyna.' },
+  gun:     { name: 'SİLAH OYUNU', win: 6, desc: 'Her öldürmede silahın değişir. 6 silahın hepsiyle öldüren kazanır.' },
+  head:    { name: 'SADECE KAFA', win: 3, desc: 'Sadece kafaya gelen vuruşlar hasar verir. El bombası yok.' },
+  one:     { name: 'TEK VURUŞ',   win: 5, desc: 'Her isabet öldürür! 5 raunt kazanan alır. El bombası yok.' },
+};
+const GUN_LADDER = ['rifle', 'smg', 'shotgun', 'revolver', 'sniper', 'pistol'];
+let mode = 'classic';
+const curMode = () => (online && online.open) ? 'classic' : mode;
+const winScore = () => MODES[curMode()].win;
 const ARENA = 28;
 const PLAYER_R = 0.4, EYE = 1.6, BOT_R = 0.45;
 // falloff: [hasarın düşmeye başladığı mesafe, en düşük olduğu mesafe, en düşük çarpan]
@@ -1082,13 +1092,16 @@ const hud = $('hud');
 
 function resetRound() {
   stopReloadSfx(); clearDecals();
-  if (!owns(player.weapon)) player.weapon = 'rifle';
+  const M = curMode();
+  if (M === 'gun') player.weapon = GUN_LADDER[Math.min(score.you, GUN_LADDER.length - 1)];
+  else if (!owns(player.weapon)) player.weapon = 'rifle';
   const side = online && !online.host ? -1 : 1;
   player.pos.set(0, 0, 24 * side); player.vy = 0; player.yaw = side === 1 ? 0 : Math.PI; player.pitch = 0; player.hp = 100; player.lastHow = '';
   player.ammo = Object.fromEntries(Object.keys(WEAPONS).map(k => [k, WEAPONS[k].mag])); player.burstLeft = 0; player.nades = 2; player.nadeCD = 0; player.reloadT = 0; player.fireT = 0; player.slideT = 0; player.slideCD = 0; player.eye = EYE;
   bot.pos.set(0, 0, -24 * side); bot.yaw = side === 1 ? Math.PI : 0; bot.hp = 100; bot.crouch = 0;
   net.target = null; bot.ammo = (bot.T || BOT_TYPES.soldier).mag; bot.reloadT = 0; bot.fireT = 0; bot.seen = 0; bot.dead = false; bot.nades = (bot.T || BOT_TYPES.soldier).nades; bot.lostT = 0; bot.aimT = 0; bot.mode = null; bot.engageT = 0;
   clearGrenades(); resetPacks();
+  if (M === 'head' || M === 'one') { player.nades = 0; bot.nades = 0; }
   bot.vy = 0; bot.ground = true; bot.land = 0; bot.kick = 0; bot.flinch = 0; bot.deathT = 0; bot.jumpCD = 0;
   resetBotPose(); botGroup.rotation.set(0, bot.yaw, 0); botGroup.position.copy(bot.pos);
   state = 'countdown'; stateT = 3;
@@ -1113,12 +1126,12 @@ function endRound(winner, how) {
   if (state !== 'playing') return;
   if (winner === 'you') { questEvent('round'); if (how) questEvent('kill_' + how); save.stats.kills++; if (how && WEAPONS[how]) save.stats.wk[how] = (save.stats.wk[how] || 0) + 1; score.you++; feed(isOnline() ? 'Rakibi vurdun!' : 'Botu yendin!', '#38bdf8'); bot.dead = true; hitSfx(false, true); setTimeout(() => stingSfx(true), 500); }
   else { score.bot++; save.stats.deaths++; feed(isOnline() ? (net.remote?.name || 'Rakip') + ' seni vurdu' : (bot.T ? bot.T.name.charAt(0) + bot.T.name.slice(1).toLocaleLowerCase('tr') : 'Bot') + ' seni vurdu', '#f87171'); hurtSfx(true); setTimeout(() => stingSfx(false), 400); }
-  if (score.you >= WIN_SCORE || score.bot >= WIN_SCORE) {
+  if (score.you >= winScore() || score.bot >= winScore()) {
     state = 'over'; stateT = 2;
     setCenter(winner === 'you' ? 'MAÇI KAZANDIN!' : 'MAÇI KAYBETTİN');
   } else {
     state = 'roundEnd'; stateT = 2.5;
-    setCenter(winner === 'you' ? 'RAUNT SENİN' : 'RAUNT BOTUN', `${score.you} - ${score.bot}`);
+    setCenter(winner === 'you' ? 'RAUNT SENİN' : 'RAUNT BOTUN', curMode() === 'gun' && winner === 'you' ? `Sıradaki silah: ${WEAPONS[GUN_LADDER[score.you]].name}` : `${score.you} - ${score.bot}`);
   }
   updateHUD();
 }
@@ -1161,7 +1174,11 @@ document.querySelectorAll('.diff').forEach(b => b.addEventListener('click', () =
   document.querySelectorAll('.diff').forEach(x => x.classList.remove('sel'));
   b.classList.add('sel'); diff = +b.dataset.d;
 }));
-$('playBtn').onclick = () => { initAudio(); $('menu').classList.add('hidden'); hud.classList.remove('hidden'); paused = false; startMatch(); lock(); };
+$('playBtn').onclick = () => { initAudio(); $('menu').classList.add('hidden'); $('modePanel').classList.remove('hidden'); };
+$('modeBack').onclick = () => { $('modePanel').classList.add('hidden'); $('menu').classList.remove('hidden'); };
+document.querySelectorAll('.modeCard').forEach(b => b.addEventListener('click', () => {
+  mode = b.dataset.m; $('modePanel').classList.add('hidden'); hud.classList.remove('hidden'); paused = false; startMatch(); lock();
+}));
 $('resumeBtn').onclick = () => { $('pause').classList.add('hidden'); paused = false; lock(); };
 $('quitBtn').onclick = () => { $('pause').classList.add('hidden'); paused = false; if (online) leaveOnline(); toMenu(); };
 $('againBtn').onclick = () => {
@@ -1366,6 +1383,7 @@ function toMenu() { if (document.pointerLockElement) document.exitPointerLock();
 
 // ---------------- OYUNCU SİLAHI ----------------
 function cycleWeapon(d) {
+  if (curMode() === 'gun') return;
   const order = WEAPON_ORDER.filter(owns); if (order.length < 2) return;
   switchWeapon(order[(order.indexOf(player.weapon) + d + order.length) % order.length]);
 }
@@ -1373,6 +1391,7 @@ document.addEventListener('wheel', e => { if (document.pointerLockElement === ca
 function switchWeapon(w) {
   if (!w) return;
   if (player.weapon === w || state === 'menu') return;
+  if (curMode() === 'gun') { toast('Silah Oyunu\'nda silah değiştirilemez'); return; }
   if (!owns(w)) { toast(`${WEAPONS[w].name} sende yok — mağazadan satın al`); return; }
   player.weapon = w; player.reloadT = 0; player.fireT = 0.3; player.burstLeft = 0;
   stopReloadSfx(); mech('switch'); updateHUD();
@@ -1429,6 +1448,8 @@ function tryFire(click) {
       if (part) {
         let dmg = W.dmg * (part === 'head' ? W.head : part === 'leg' ? 0.75 : 1);
         if (W.falloff) { const [a, b, mn] = W.falloff; dmg *= hit.distance <= a ? 1 : Math.max(mn, 1 - (1 - mn) * (hit.distance - a) / (b - a)); }
+        if (curMode() === 'head' && part !== 'head') dmg = 0;
+        if (curMode() === 'one') dmg = 999;
         totalDmg += dmg; if (part === 'head') headHit = true;
         impactFx(hit, true);
       } else impactFx(hit, false);
@@ -2015,6 +2036,9 @@ function updateBot(dt) {
     else if (type === 'trickster') dmg = D.dmg * 0.9;
     const tracerCol = type === 'sniper' ? 0xbfefff : 0xff7a7a;
     const pellets = type === 'rusher' ? 5 : 1;
+    const M = curMode();
+    if (M === 'head') { chance *= 0.4; dmg = type === 'sniper' ? 100 : Math.max(50, dmg * 2); }
+    else if (M === 'one') { chance *= type === 'rusher' ? 0.35 : 0.45; dmg = 999; }
     const hitP = Math.random() < chance;
     for (let k = 0; k < pellets; k++) {
       if (hitP && k === 0) {
@@ -2172,7 +2196,7 @@ function loop() {
       stateT -= dt;
       const n = Math.ceil(stateT);
       if (n !== lastCount && n > 0) { lastCount = n; beep(660, 0.12, 0.12, 'sine'); }
-      setCenter(n > 0 ? String(n) : '', `Raunt ${score.you + score.bot + 1} · ${MAPS[mapIdx].name}` + (!isOnline() && bot.T ? `<br><span style="color:${bot.T.ui}">Rakip: ${bot.T.name}</span> — ${bot.T.desc}` : ''));
+      setCenter(n > 0 ? String(n) : '', (curMode() !== 'classic' ? `<span style="color:#fbbf24">${MODES[curMode()].name}</span> · ` : '') + (curMode() === 'gun' ? `Silah ${Math.min(score.you + 1, GUN_LADDER.length)}/${GUN_LADDER.length} · ${WEAPONS[player.weapon].name}` : `Raunt ${score.you + score.bot + 1}`) + ` · ${MAPS[mapIdx].name}` + (!isOnline() && bot.T ? `<br><span style="color:${bot.T.ui}">Rakip: ${bot.T.name}</span> — ${bot.T.desc}` : ''));
       if (stateT <= 0) { state = 'playing'; lastCount = 0; setCenter('SAVAŞ!'); beep(1320, 0.35, 0.14, 'sine'); beep(660, 0.35, 0.1, 'triangle'); setTimeout(() => { if (state === 'playing') setCenter(''); }, 700); }
     } else if (state === 'roundEnd') {
       stateT -= dt; if (stateT <= 0) { setCenter(''); resetRound(); }
