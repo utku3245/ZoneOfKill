@@ -52,9 +52,16 @@ try {
   if (d && Array.isArray(d.owned)) save = {
     money: d.money | 0, owned: d.owned, level: Math.max(1, d.level | 0), xp: d.xp | 0,
     skins: Array.isArray(d.skins) ? d.skins : ['default'], skin: d.skin || 'default', quests: d.quests || null,
+    profile: d.profile || null, stats: d.stats || null,
   };
 } catch (e) {}
 if (!save.skins.includes('default')) save.skins.push('default');
+// ---------------- PROFİL ----------------
+const LOOK_DEFAULT = { shirt: '#3b82f6', pants: '#1f2937', hair: '#4a2a1a', skin: '#f2c79b' };
+if (!save.profile || typeof save.profile !== 'object') save.profile = { name: 'Oyuncu' + (1000 + Math.random() * 9000 | 0), ...LOOK_DEFAULT };
+for (const k in LOOK_DEFAULT) if (!/^#[0-9a-f]{6}$/i.test(save.profile[k] || '')) save.profile[k] = LOOK_DEFAULT[k];
+save.stats = Object.assign({ matches: 0, wins: 0, losses: 0, kills: 0, deaths: 0, heads: 0, shots: 0, hits: 0, streak: 0, bestStreak: 0, earned: 0, time: 0, wk: {} }, save.stats || {});
+const cleanName = n => String(n || '').replace(/[<>&"'`]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
 
 // ---------------- SEVİYE ----------------
 const xpNeed = lvl => 100 + (lvl - 1) * 50;
@@ -63,7 +70,7 @@ function addXP(amount) {
   save.xp += amount;
   while (save.xp >= xpNeed(save.level)) {
     save.xp -= xpNeed(save.level); save.level++;
-    const bonus = 50 * save.level; save.money += bonus; ups.push({ level: save.level, bonus });
+    const bonus = 50 * save.level; save.money += bonus; save.stats.earned += bonus; ups.push({ level: save.level, bonus });
   }
   return ups;
 }
@@ -924,6 +931,7 @@ function updateEffects(dt) {
 const botGroup = new THREE.Group();
 const redMat = new THREE.MeshStandardMaterial({ color: 0xdc3b3b, roughness: 0.6 });
 const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2d35, roughness: 0.7 });
+const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2a2d35, roughness: 0.75 });
 const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0b08a, roughness: 0.8 });
 const visorMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff2a2a, emissiveIntensity: 0.6 });
 const bootMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.8 });
@@ -933,9 +941,9 @@ const body = new THREE.Group(); rig.add(body);
 // Roblox tarzı kısa ve tıknaz vücut (R6 oranları): bacak 2 birim, gövde 2x2, kafa ~1.4
 function makeLeg(x) {
   const hip = new THREE.Group(); hip.position.set(x, 0.56, 0);
-  const thigh = box(0.27, 0.29, 0.27, darkMat, 0, -0.14, 0);
+  const thigh = box(0.27, 0.29, 0.27, pantsMat, 0, -0.14, 0);
   const knee = new THREE.Group(); knee.position.y = -0.28;
-  const shin = box(0.27, 0.24, 0.27, darkMat, 0, -0.12, 0);
+  const shin = box(0.27, 0.24, 0.27, pantsMat, 0, -0.12, 0);
   const boot = box(0.28, 0.06, 0.31, bootMat, 0, -0.25, -0.015);
   knee.add(shin, boot); hip.add(thigh, knee); body.add(hip);
   thigh.userData.part = shin.userData.part = 'leg';
@@ -947,15 +955,19 @@ const torso = box(0.56, 0.56, 0.3, redMat, 0, 0.28, 0);
 const vest = box(0.565, 0.06, 0.31, darkMat, 0, 0.03, 0);          // kemer
 const neck = new THREE.Group(); neck.position.y = 0.56;
 // Roblox kafası: kenarları yuvarlatılmış silindir, önünde gülen yüz
-const faceTex = (() => {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
-  g.fillStyle = '#f2c79b'; g.fillRect(0, 0, 512, 256);
+const faceCanvas = document.createElement('canvas'); faceCanvas.width = 512; faceCanvas.height = 256;
+let faceTex = null;
+function drawFace(skin) {
+  const g = faceCanvas.getContext('2d');
+  g.fillStyle = skin; g.fillRect(0, 0, 512, 256);
   g.fillStyle = '#1a1a1a';
   for (const x of [226, 286]) { g.beginPath(); g.ellipse(x, 112, 9, 15, 0, 0, 7); g.fill(); }
   g.strokeStyle = '#1a1a1a'; g.lineWidth = 7; g.lineCap = 'round';
   g.beginPath(); g.arc(256, 140, 34, 0.18 * Math.PI, 0.82 * Math.PI); g.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-})();
+  if (faceTex) faceTex.needsUpdate = true;
+}
+drawFace('#f2c79b');
+faceTex = new THREE.CanvasTexture(faceCanvas); faceTex.colorSpace = THREE.SRGBColorSpace;
 const headProfile = [[0, -0.165], [0.15, -0.165], [0.175, -0.15], [0.185, -0.12], [0.185, 0.12], [0.175, 0.15], [0.15, 0.165], [0, 0.165]].map(([x, y]) => new THREE.Vector2(x, y));
 const headGeo = new THREE.LatheGeometry(headProfile, 28);
 const head = new THREE.Mesh(headGeo, new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.7 }));
@@ -1099,8 +1111,8 @@ function setCenter(big, small = '') { $('center').innerHTML = big ? `${big}${sma
 
 function endRound(winner, how) {
   if (state !== 'playing') return;
-  if (winner === 'you') { questEvent('round'); if (how) questEvent('kill_' + how); score.you++; feed(isOnline() ? 'Rakibi vurdun!' : 'Botu yendin!', '#38bdf8'); bot.dead = true; hitSfx(false, true); setTimeout(() => stingSfx(true), 500); }
-  else { score.bot++; feed(isOnline() ? 'Rakip seni vurdu' : (bot.T ? bot.T.name.charAt(0) + bot.T.name.slice(1).toLocaleLowerCase('tr') : 'Bot') + ' seni vurdu', '#f87171'); hurtSfx(true); setTimeout(() => stingSfx(false), 400); }
+  if (winner === 'you') { questEvent('round'); if (how) questEvent('kill_' + how); save.stats.kills++; if (how && WEAPONS[how]) save.stats.wk[how] = (save.stats.wk[how] || 0) + 1; score.you++; feed(isOnline() ? 'Rakibi vurdun!' : 'Botu yendin!', '#38bdf8'); bot.dead = true; hitSfx(false, true); setTimeout(() => stingSfx(true), 500); }
+  else { score.bot++; save.stats.deaths++; feed(isOnline() ? (net.remote?.name || 'Rakip') + ' seni vurdu' : (bot.T ? bot.T.name.charAt(0) + bot.T.name.slice(1).toLocaleLowerCase('tr') : 'Bot') + ' seni vurdu', '#f87171'); hurtSfx(true); setTimeout(() => stingSfx(false), 400); }
   if (score.you >= WIN_SCORE || score.bot >= WIN_SCORE) {
     state = 'over'; stateT = 2;
     setCenter(winner === 'you' ? 'MAÇI KAZANDIN!' : 'MAÇI KAYBETTİN');
@@ -1201,6 +1213,61 @@ document.addEventListener('keydown', e => {
   if (e.code === 'F11') { e.preventDefault(); $('setFull').onclick(); }
 });
 document.addEventListener('click', e => { if (e.target.closest('.btn, .seg button, .tog')) { initAudio(); uiTick(); } });
+let profileOpen = false;
+function avatarIcon(canvas, L) {
+  const g = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+  g.clearRect(0, 0, W, H);
+  g.fillStyle = L.shirt; g.beginPath(); g.arc(W / 2, H / 2, W / 2, 0, 7); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(0, H * 0.78, W, H);
+  const hx = W * 0.27, hy = H * 0.26, hw = W * 0.46, hh = H * 0.44;
+  g.fillStyle = L.skin; g.beginPath(); g.roundRect(hx, hy, hw, hh, W * 0.08); g.fill();
+  g.fillStyle = L.hair; g.beginPath(); g.roundRect(hx - W * 0.02, hy - H * 0.06, hw + W * 0.04, H * 0.16, W * 0.04); g.fill();
+  g.fillStyle = '#1a1a1a'; g.beginPath(); g.ellipse(W * 0.42, H * 0.47, W * 0.03, H * 0.05, 0, 0, 7); g.ellipse(W * 0.58, H * 0.47, W * 0.03, H * 0.05, 0, 0, 7); g.fill();
+  g.strokeStyle = '#1a1a1a'; g.lineWidth = W * 0.025; g.lineCap = 'round'; g.beginPath(); g.arc(W / 2, H * 0.55, W * 0.09, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
+}
+function updateProfileCard() {
+  $('profName').textContent = save.profile.name;
+  avatarIcon($('profAvatar'), save.profile);
+}
+const SWATCHES = {
+  shirt: ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f8fafc', '#111827', '#84cc16'],
+  pants: ['#1f2937', '#1e3a8a', '#3f3f46', '#78350f', '#14532d', '#f8fafc'],
+  hair:  ['#4a2a1a', '#111111', '#e3c16f', '#b5462f', '#e5e7eb', '#2563eb'],
+  skin:  ['#f2c79b', '#e0ac7e', '#b07a52', '#6f4a33', '#f5d6b8', '#fde047'],
+};
+function fmtTime(sec) { const m = Math.floor(sec / 60), h = Math.floor(m / 60); return h ? `${h} sa ${m % 60} dk` : `${m} dk`; }
+function renderProfile() {
+  const P = save.profile, S = save.stats;
+  $('profNameInput').value = P.name;
+  for (const k in SWATCHES) {
+    $('sw_' + k).innerHTML = SWATCHES[k].map(c => `<button class="swatch ${P[k].toLowerCase() === c ? 'sel' : ''}" data-k="${k}" data-c="${c}" style="--c:${c}"></button>`).join('');
+  }
+  document.querySelectorAll('.swatch').forEach(b => b.onclick = () => {
+    save.profile[b.dataset.k] = b.dataset.c; writeSave(); applyLook(save.profile); updateProfileCard(); renderProfile();
+  });
+  const fav = Object.entries(S.wk).sort((a, b) => b[1] - a[1])[0];
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '-';
+  const rows = [
+    ['Seviye', save.level], ['Maç', S.matches], ['Galibiyet', S.wins], ['Mağlubiyet', S.losses],
+    ['Kazanma oranı', pct(S.wins, S.matches)], ['Öldürme', S.kills], ['Ölüm', S.deaths], ['Ö/Ö oranı', S.deaths ? (S.kills / S.deaths).toFixed(2) : S.kills],
+    ['Kafa vuruşu', S.heads], ['İsabet oranı', pct(S.hits, S.shots)], ['En uzun seri', S.bestStreak], ['Şu anki seri', S.streak],
+    ['Favori silah', fav ? WEAPONS[fav[0]]?.name || '-' : '-'], ['Kazanılan para', S.earned], ['Oyun süresi', fmtTime(S.time)], ['Silah sayısı', `${save.owned.length} / ${Object.keys(WEAPONS).length}`],
+  ];
+  $('profStats').innerHTML = rows.map(([k, v]) => `<div class="stat"><span>${k}</span><b>${v}</b></div>`).join('');
+  const need = xpNeed(save.level);
+  $('profLvl').textContent = save.level; $('profXp').textContent = `${save.xp} / ${need} XP`; $('profXpFill').style.width = (save.xp / need * 100) + '%';
+}
+$('profileCard').onclick = () => {
+  initAudio(); profileOpen = true; applyLook(save.profile); renderProfile();
+  $('menu').classList.add('hidden'); $('profilePanel').classList.remove('hidden');
+};
+$('profileBack').onclick = () => { profileOpen = false; $('profilePanel').classList.add('hidden'); $('menu').classList.remove('hidden'); updateProfileCard(); };
+$('profNameInput').addEventListener('keydown', e => e.stopPropagation());
+$('profNameInput').addEventListener('keyup', e => e.stopPropagation());
+$('profNameInput').addEventListener('input', e => {
+  const n = cleanName(e.target.value); if (n.length >= 2) { save.profile.name = n; writeSave(); updateProfileCard(); }
+});
+$('profNameInput').addEventListener('blur', e => { e.target.value = save.profile.name; });
 $('controlsBtn').onclick = () => { $('menu').classList.add('hidden'); $('controlsPanel').classList.remove('hidden'); };
 $('controlsBack').onclick = () => { $('controlsPanel').classList.add('hidden'); $('menu').classList.remove('hidden'); };
 
@@ -1328,7 +1395,7 @@ function tryFire(click) {
   if (click !== 'burst' && (player.fireT > 0 || player.reloadT > 0)) return;
   if (player.reloadT > 0) return;
   if (player.ammo[player.weapon] <= 0) { mech('empty'); player.burstLeft = 0; startReload(); return; }
-  player.ammo[player.weapon]--; player.fireT = W.burst ? 0.05 : W.rate;
+  player.ammo[player.weapon]--; player.fireT = W.burst ? 0.05 : W.rate; save.stats.shots++;
   playGun(player.weapon);
   recoil = 1;
   player.pitch = Math.min(1.5, player.pitch + W.kick * (aiming ? 0.6 : 1));
@@ -1368,8 +1435,9 @@ function tryFire(click) {
     }
   }
   if (totalDmg > 0) {
+    save.stats.hits++;
     bot.hp -= totalDmg; bot.seen = Math.max(bot.seen, 10); bot.flinch = headHit ? 1.3 : 1; bot.flinchDir = Math.random() < 0.5 ? -1 : 1; // vurulunca bot hemen tepki verir
-    showHitmarker(headHit); if (headHit) { matchHeads++; questEvent('head'); }
+    showHitmarker(headHit); if (headHit) { matchHeads++; questEvent('head'); save.stats.heads++; }
     hitSfx(headHit, false);
     if (isOnline()) { send({ t: 'hit', dmg: totalDmg, w: player.weapon }); bot.hp = Math.max(0, bot.hp); }
     else if (bot.hp <= 0) { bot.hp = 0; endRound('you', player.weapon); }
@@ -1583,7 +1651,7 @@ function renderQuests() {
   document.querySelectorAll('[data-claim]').forEach(b => b.onclick = () => {
     const q = save.quests.list[+b.dataset.claim], d = qdef(q.id);
     if (q.claimed || q.prog < d.goal) return;
-    q.claimed = true; save.money += d.money;
+    q.claimed = true; save.money += d.money; save.stats.earned += d.money;
     const ups = addXP(d.xp); writeSave(); beepSafe();
     toast(ups.length ? `Ödül alındı! Seviye ${save.level} oldun!` : `+${d.money} para, +${d.xp} XP`);
     renderQuests(); updateQuestBadge();
@@ -1628,7 +1696,7 @@ function createRoom() {
   peer.on('connection', conn => {
     if (online.conn) { conn.close(); return; }       // oda dolu
     online.conn = conn;
-    conn.on('open', () => { online.open = true; net.lastRecv = performance.now(); setupConn(conn); onlineStatus('Arkadaşın bağlandı!'); hostStart(); });
+    conn.on('open', () => { online.open = true; net.lastRecv = performance.now(); setupConn(conn); sendHello(); onlineStatus('Arkadaşın bağlandı!'); hostStart(); });
   });
   peer.on('error', e => { if (e.type === 'unavailable-id') return createRoom(); onlineStatus(peerError(e), true); });
 }
@@ -1643,12 +1711,13 @@ function joinRoom() {
   peer.on('open', () => {
     const conn = peer.connect(PEER_PREFIX + code, { reliable: true });
     online.conn = conn;
-    conn.on('open', () => { online.open = true; net.lastRecv = performance.now(); setupConn(conn); onlineStatus('Bağlandın! Oda sahibi maçı başlatıyor...'); });
+    conn.on('open', () => { online.open = true; net.lastRecv = performance.now(); setupConn(conn); sendHello(); onlineStatus('Bağlandın! Oda sahibi maçı başlatıyor...'); });
     setTimeout(() => { if (online && !online.open && online.peer === peer) onlineStatus('Bağlanılamadı. Kodu kontrol et ya da tekrar dene.', true); }, 12000);
   });
   peer.on('error', e => onlineStatus(peerError(e), true));
 }
 function closePeer() {
+  net.remote = null;
   if (!online) return;
   try { if (online.conn) online.conn.close(); } catch (e) {}
   try { online.peer.destroy(); } catch (e) {}
@@ -1670,21 +1739,23 @@ function setupConn(conn) {
   conn.on('close', () => { if (online && online.conn === conn) leaveOnline('Rakip oyundan ayrıldı'); });
   conn.on('error', () => { if (online && online.conn === conn) leaveOnline('Bağlantı koptu'); });
 }
+function sendHello() { const P = save.profile; send({ t: 'hello', name: P.name, look: { shirt: P.shirt, pants: P.pants, hair: P.hair, skin: P.skin } }); }
 function hostStart() {
   const m = Math.random() < 0.5 ? 0 : 1;
   send({ t: 'start', map: m });
   beginOnlineMatch(m);
 }
 function beginOnlineMatch(m) {
-  ['menu', 'onlinePanel', 'end', 'pause'].forEach(id => $(id).classList.add('hidden'));
-  hud.classList.remove('hidden'); paused = false;
+  ['menu', 'onlinePanel', 'end', 'pause', 'profilePanel'].forEach(id => $(id).classList.add('hidden'));
+  hud.classList.remove('hidden'); paused = false; profileOpen = false;
   startMatch(m);
+  if (net.remote) applyLook(net.remote.look);
   lock();
 }
 function setOppLabels() {
   const on = !!(online && online.open);
   $('oppScoreLabel').textContent = on ? 'RAKİP' : 'BOT';
-  $('oppBarLabel').textContent = on ? 'ARKADAŞIN' : 'BOT · ' + (bot.T ? bot.T.name : 'ASKER');
+  $('oppBarLabel').textContent = on ? (net.remote?.name || 'ARKADAŞIN') : 'BOT · ' + (bot.T ? bot.T.name : 'ASKER');
 }
 const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
 function onNet(m) {
@@ -1713,6 +1784,11 @@ function onNet(m) {
     case 'nade': spawnGrenade(v3(m.o), v3(m.v), 'bot'); break;
     case 'pack': if (packs[m.i] && packs[m.i].active) takePack(packs[m.i]); break;
     case 'start': beginOnlineMatch(m.map); break;
+    case 'hello':
+      net.remote = { name: cleanName(m.name) || 'Arkadaşın', look: m.look || {} };
+      if (state !== 'menu') applyLook(net.remote.look);
+      setOppLabels();
+      break;
     case 'again': if (online && online.host && state === 'menu') hostStart(); break;
     case 'bye': leaveOnline('Rakip oyundan ayrıldı'); break;
   }
@@ -1774,7 +1850,17 @@ botScope.rotation.x = Math.PI / 2; botScope.position.set(0, 0.09, -0.05);
 // Nişancının dürbün parıltısı: nişan alırken uzaktan görünür (oyuncuya uyarı)
 const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xd6f5ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
 glint.position.set(0, 0, -0.16); glint.scale.setScalar(0.01); botScope.add(glint);
+// Karakterin renklerini değiştir (profil, arkadaşının karakteri)
+function applyLook(L) {
+  const ok = c => /^#[0-9a-f]{6}$/i.test(c || '');
+  redMat.color.set(ok(L.shirt) ? L.shirt : LOOK_DEFAULT.shirt);
+  pantsMat.color.set(ok(L.pants) ? L.pants : LOOK_DEFAULT.pants);
+  hairMat.color.set(ok(L.hair) ? L.hair : LOOK_DEFAULT.hair);
+  const sk = ok(L.skin) ? L.skin : LOOK_DEFAULT.skin;
+  skinMat.color.set(sk); drawFace(sk);
+}
 function applyBotType(id) {
+  pantsMat.color.setHex(0x2a2d35); hairMat.color.setHex(0x4a2a1a); skinMat.color.setHex(0xe0b08a); drawFace('#f2c79b');
   const T = BOT_TYPES[id] || BOT_TYPES.soldier;
   bot.type = id; bot.T = T;
   redMat.color.setHex(T.color); visorMat.emissive.setHex(T.visor);
@@ -2102,6 +2188,8 @@ function loop() {
         const reward = Math.round(((won ? 100 : 20) + score.you * 10) * mult);
         const xp = Math.round(((won ? 100 : 40) + score.you * 20 + Math.min(10, matchHeads) * 5) * mult);
         save.money += reward;
+        const st = save.stats; st.matches++; st.earned += reward;
+        if (won) { st.wins++; st.streak++; st.bestStreak = Math.max(st.bestStreak, st.streak); } else { st.losses++; st.streak = 0; }
         const ups = addXP(xp);
         writeSave(); updateMoney();
         let html = `<span class="coin">●</span> +${reward} para &nbsp;·&nbsp; <span class="xpc">+${xp} XP</span>`;
@@ -2112,21 +2200,33 @@ function loop() {
         $('endReward').innerHTML = html;
         if (ups.length) { beepSafe(); }
         $('endTitle').textContent = won ? 'KAZANDIN!' : 'KAYBETTİN';
-        $('endScore').textContent = `Sen ${score.you} - ${score.bot} ${isOnline() ? 'Rakip' : 'Bot'}`;
+        $('endScore').textContent = `${save.profile.name} ${score.you} - ${score.bot} ${isOnline() ? (net.remote?.name || 'Rakip') : 'Bot'}`;
         $('againBtn').textContent = 'TEKRAR OYNA';
         $('end').classList.remove('hidden');
       }
     }
     updatePlayer(dt);
+    if (state === 'playing') save.stats.time += dt;
     if (isOnline()) updateOpponent(dt); else updateBot(dt);
     updateGrenades(dt);
     updatePacks(dt);
     if (state === 'playing' && player.reloadT > 0) updateHUD();
   } else if (state === 'menu') {
     // Menüde kamera arenayı yavaşça dolaşır
-    const t = performance.now() / 9000;
-    camera.position.set(Math.sin(t) * 30, 14, Math.cos(t) * 30);
-    camera.lookAt(0, 0, 0);
+    if (profileOpen) {
+      // Karakterini ekranın solunda dönerek göster
+      const bp = bot.pos;
+      botGroup.rotation.set(0, botGroup.rotation.y + dt * 0.6, 0);
+      camera.fov = 40; camera.updateProjectionMatrix();
+      const off = Math.tan(THREE.MathUtils.degToRad(20)) * camera.aspect * 4.4 * 0.48;   // karakter ekranın sol çeyreğinde
+      camera.position.set(bp.x + off, 1.05, bp.z + 4.4); camera.lookAt(bp.x + off, 0.78, bp.z);
+      for (let i = 0; i < 2; i++) animateBot(dt / 2, { fwd: 0, side: 0, speed: 0, aimPitch: 0 });
+    } else {
+      if (camera.fov !== 75) { camera.fov = 75; camera.updateProjectionMatrix(); }
+      const t = performance.now() / 9000;
+      camera.position.set(Math.sin(t) * 30, 14, Math.cos(t) * 30);
+      camera.lookAt(0, 0, 0);
+    }
     for (const k in viewModels) viewModels[k].visible = false;
     botGroup.position.copy(bot.pos);
     updatePacks(dt);
@@ -2141,6 +2241,6 @@ function loop() {
   if (settings.showFps) { fpsN++; fpsT += clock.elapsedTime - (fpsLast || 0); fpsLast = clock.elapsedTime; if (fpsT >= 0.5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
 }
 bot.pos.set(0, 0, -24); botGroup.rotation.y = Math.PI;
-loadMap(0); ensureQuests(); updateQuestBadge(); applySettings();
+loadMap(0); ensureQuests(); updateQuestBadge(); applySettings(); updateProfileCard(); writeSave();
 { const v = new URLSearchParams(location.search).get('v'); if (v) $('verTag').textContent = 'v' + v; }
 loop();

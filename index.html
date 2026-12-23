@@ -163,6 +163,25 @@
   #menu .label { margin: 16px 0 6px !important; }
   #menu .hint { margin-top: 14px; }
   @media (max-height: 760px) { #menu h1 { font-size: 52px; } #menu .btn.big { padding: 8px 26px; font-size: 18px; } }
+  .profileCard { cursor: pointer; pointer-events: auto; transition: .15s; padding: 6px 18px 6px 6px; }
+  .profileCard:hover { border-color: #a78bfa; background: rgba(30,20,60,.5); }
+  #profAvatar { width: 54px; height: 54px; border-radius: 50%; }
+  .pName { display: flex; align-items: baseline; gap: 10px; font-size: 17px; font-weight: 800; margin-bottom: 2px; }
+  .pLvl { font-size: 12px; font-weight: 700; color: #c4b5fd; }
+  .profileOv { background: linear-gradient(90deg, rgba(2,6,15,0) 0%, rgba(2,6,15,0) 38%, rgba(2,6,15,.88) 52%, rgba(2,6,15,.95) 100%); align-items: flex-end; }
+  .profBox { width: 560px; margin-right: 5vw; max-height: 94vh; overflow-y: auto; padding: 4px 10px; }
+  .profBox h1 { font-size: 46px; margin-bottom: 8px; }
+  .profSec { background: rgba(15,23,42,.8); border: 1px solid #334155; border-radius: 14px; padding: 12px 16px; margin-bottom: 10px; }
+  .profSec .label { margin-bottom: 8px; }
+  #profNameInput { width: 100%; font-size: 22px; font-weight: 800; background: #0b1220; color: #fff; border: 2px solid #334155; border-radius: 10px; padding: 8px 12px; outline: none; }
+  #profNameInput:focus { border-color: #a78bfa; }
+  .profLvlRow { display: flex; align-items: center; gap: 14px; background: rgba(15,23,42,.8); border: 1px solid #334155; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px; }
+  .swRow { display: flex; align-items: center; gap: 12px; margin: 6px 0; } .swRow > span { width: 80px; font-size: 14px; opacity: .85; }
+  .swatch { width: 28px; height: 28px; border-radius: 8px; border: 2px solid rgba(255,255,255,.15); background: var(--c); margin-right: 6px; cursor: pointer; }
+  .swatch.sel { border-color: #fff; box-shadow: 0 0 0 2px #a78bfa; }
+  #profStats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; font-size: 14px; }
+  .stat { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.06); } .stat b { color: #7dd3fc; }
+  #profileBack { margin-top: 4px; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -188,7 +207,7 @@
 </div>
 
 <div id="menu" class="overlay">
-  <div class="lvlTag"><div class="lvlBadge"><small>SEVİYE</small><span id="lvlNum">1</span></div><div class="lvlInfo"><div id="xpText">0 / 100 XP</div><div class="xpBar"><div id="xpFill"></div></div></div></div>
+  <div class="lvlTag profileCard" id="profileCard" title="Profil"><canvas id="profAvatar" width="108" height="108"></canvas><div class="lvlInfo"><div class="pName"><span id="profName">Oyuncu</span><span class="pLvl">Sv <span id="lvlNum">1</span></span></div><div id="xpText">0 / 100 XP</div><div class="xpBar"><div id="xpFill"></div></div></div></div>
   <div class="moneyTag"><span class="coin">●</span> <span id="moneyMenu">0</span></div>
   <h1>ZoneOfKill</h1>
   <h2>3 raunt kazanan maçı alır</h2>
@@ -266,6 +285,22 @@
   </div>
   <div class="setNote">Oyun takılıyorsa grafik kalitesini Düşük yap.</div>
   <div><button id="setReset" class="btn">Varsayılana döndür</button><button id="settingsBack" class="btn">← Geri</button></div>
+</div>
+
+<div id="profilePanel" class="overlay profileOv hidden">
+  <div class="profBox">
+    <h1>PROFİL</h1>
+    <div class="profSec"><div class="label">ADIN</div><input id="profNameInput" maxlength="16" spellcheck="false" autocomplete="off"></div>
+    <div class="profLvlRow"><div class="lvlBadge"><small>SEVİYE</small><span id="profLvl">1</span></div><div style="flex:1"><div id="profXp" style="font-size:13px;opacity:.8;margin-bottom:5px">0 / 100 XP</div><div class="xpBar"><div id="profXpFill"></div></div></div></div>
+    <div class="profSec"><div class="label">KARAKTERİN</div>
+      <div class="swRow"><span>Gömlek</span><div id="sw_shirt"></div></div>
+      <div class="swRow"><span>Pantolon</span><div id="sw_pants"></div></div>
+      <div class="swRow"><span>Saç</span><div id="sw_hair"></div></div>
+      <div class="swRow"><span>Ten</span><div id="sw_skin"></div></div>
+    </div>
+    <div class="profSec"><div class="label">İSTATİSTİKLER</div><div id="profStats"></div></div>
+    <button id="profileBack" class="btn">← Ana menü</button>
+  </div>
 </div>
 
 <div id="controlsPanel" class="overlay hidden">
