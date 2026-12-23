@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
+import { RenderPass } from './vendor/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from './vendor/postprocessing/OutputPass.js';
 
 // ---------------- AYARLAR ----------------
 const DIFFS = [
@@ -96,6 +100,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -115,7 +120,18 @@ Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, n
 sun.shadow.bias = -0.0005;
 scene.add(sun);
 
+// Parlama (bloom): sadece Yüksek grafik kalitesinde
+let composer = null, bloomPass = null;
+function setupComposer() {
+  if (composer) return;
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 1.25);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+}
 addEventListener('resize', () => {
+  if (composer) { composer.setSize(innerWidth, innerHeight); }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
@@ -147,6 +163,80 @@ function makeContainerTex(color) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
+// ---- Dokular (kodla çizilir) ----
+const rnd = (a, b) => a + Math.random() * (b - a);
+function canvasTex(w, h, draw, repeat = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+// Ahşap sandık: yatay tahtalar, çerçeve ve çapraz destek
+function makeCrateTex() {
+  return canvasTex(256, 256, (g, W, H) => {
+    const planks = 5, ph = H / planks;
+    for (let i = 0; i < planks; i++) {
+      const base = [176 + rnd(-14, 14), 116 + rnd(-10, 10), 62 + rnd(-8, 8)];
+      g.fillStyle = `rgb(${base[0] | 0},${base[1] | 0},${base[2] | 0})`; g.fillRect(0, i * ph, W, ph);
+      for (let k = 0; k < 26; k++) {   // damarlar
+        g.strokeStyle = `rgba(90,52,22,${rnd(0.08, 0.22)})`; g.lineWidth = rnd(0.6, 1.8);
+        const y = i * ph + rnd(2, ph - 2); g.beginPath(); g.moveTo(0, y);
+        for (let x = 0; x <= W; x += 32) g.lineTo(x, y + Math.sin(x * 0.03 + k) * rnd(0.5, 2));
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(40,22,8,.55)'; g.fillRect(0, i * ph, W, 2);   // tahta arası
+      if (Math.random() < 0.6) { g.fillStyle = 'rgba(70,40,15,.5)'; g.beginPath(); g.ellipse(rnd(30, W - 30), i * ph + ph / 2, rnd(3, 6), rnd(2, 4), 0, 0, 7); g.fill(); } // budak
+    }
+    const fr = 22; g.fillStyle = '#8a5a2b';
+    g.fillRect(0, 0, W, fr); g.fillRect(0, H - fr, W, fr); g.fillRect(0, 0, fr, H); g.fillRect(W - fr, 0, fr, H);
+    g.save(); g.translate(W / 2, H / 2); g.rotate(Math.atan2(H, W)); g.fillRect(-W * 0.72, -fr / 2, W * 1.44, fr); g.restore();
+    g.strokeStyle = 'rgba(30,15,5,.6)'; g.lineWidth = 3; g.strokeRect(fr, fr, W - fr * 2, H - fr * 2); g.strokeRect(1.5, 1.5, W - 3, H - 3);
+    g.fillStyle = '#3b3b3b'; for (const [x, y] of [[11, 11], [W - 11, 11], [11, H - 11], [W - 11, H - 11]]) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); } // çiviler
+    const grd = g.createLinearGradient(0, H, 0, H * 0.6); grd.addColorStop(0, 'rgba(40,25,10,.35)'); grd.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = grd; g.fillRect(0, 0, W, H);
+  }, false);
+}
+// Beton: paneller, kalıp delikleri, lekeler, altta kir
+function makeConcreteTex(hex) {
+  const c = new THREE.Color(hex).lerp(new THREE.Color(0xffffff), 0.12), r = c.r * 255, gg = c.g * 255, b = c.b * 255;
+  return canvasTex(256, 256, (g, W, H) => {
+    g.fillStyle = `rgb(${r | 0},${gg | 0},${b | 0})`; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 2600; i++) { const v = rnd(-22, 22); g.fillStyle = `rgba(${r + v | 0},${gg + v | 0},${b + v | 0},.5)`; g.fillRect(rnd(0, W), rnd(0, H), rnd(1, 3), rnd(1, 3)); }
+    for (let i = 0; i < 7; i++) { const x = rnd(0, W), y = rnd(0, H), rr = rnd(15, 45); const gr = g.createRadialGradient(x, y, 0, x, y, rr); gr.addColorStop(0, 'rgba(30,30,35,.16)'); gr.addColorStop(1, 'rgba(30,30,35,0)'); g.fillStyle = gr; g.fillRect(x - rr, y - rr, rr * 2, rr * 2); }
+    for (let i = 0; i < 4; i++) { const x = rnd(0, W); const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, 'rgba(20,20,25,.18)'); gr.addColorStop(1, 'rgba(20,20,25,0)'); g.fillStyle = gr; g.fillRect(x, 0, rnd(3, 10), rnd(60, 180)); } // akıntı izleri
+    g.strokeStyle = 'rgba(15,18,24,.5)'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2); g.beginPath(); g.moveTo(0, H / 2); g.lineTo(W, H / 2); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, H / 2 + 2); g.lineTo(W, H / 2 + 2); g.stroke();
+    g.fillStyle = 'rgba(10,12,16,.45)'; for (const x of [W / 4, W * 3 / 4]) for (const y of [H / 4, H * 3 / 4]) { g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); }
+    // kılcal çatlaklar
+    g.strokeStyle = 'rgba(20,20,25,.3)'; g.lineWidth = 1;
+    for (let i = 0; i < 3; i++) { let x = rnd(0, W), y = rnd(0, H); g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += rnd(-14, 14); y += rnd(4, 14); g.lineTo(x, y); } g.stroke(); }
+  });
+}
+// Kum torbaları
+function makeSandbagTex() {
+  return canvasTex(256, 128, (g, W, H) => {
+    g.fillStyle = '#5c5442'; g.fillRect(0, 0, W, H);
+    const rows = 4, rh = H / rows, bw = 64;
+    for (let r = 0; r < rows; r++) for (let i = -1; i < 5; i++) {
+      const x = i * bw + (r % 2) * bw / 2 + 2, y = r * rh + 2, w = bw - 4, h = rh - 4;
+      const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, '#b4aa8c'); gr.addColorStop(0.55, '#9c9174'); gr.addColorStop(1, '#6e6550');
+      g.fillStyle = gr; g.beginPath(); g.roundRect(x, y, w, h, 9); g.fill();
+      g.strokeStyle = 'rgba(50,44,32,.7)'; g.lineWidth = 1.5; g.stroke();
+      for (let k = 0; k < 40; k++) { g.fillStyle = `rgba(60,52,38,${rnd(0.05, 0.18)})`; g.fillRect(x + rnd(2, w - 4), y + rnd(2, h - 4), 2, 1); } // kumaş dokusu
+      g.strokeStyle = 'rgba(70,60,42,.55)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x + w - 10, y + 3); g.lineTo(x + w - 10, y + h - 3); g.stroke(); // dikiş
+    }
+  });
+}
+const crateTex = makeCrateTex();
+const concreteTexCache = {};
+function concreteMat(hex, w, h, d) {
+  concreteTexCache[hex] = concreteTexCache[hex] || makeConcreteTex(hex);
+  const t = concreteTexCache[hex].clone(); t.needsUpdate = true;
+  t.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 3)), Math.max(1, Math.round(h / 2.6)));
+  return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 0.035, roughness: 0.9, metalness: 0 });
+}
+const sandTex = makeSandbagTex();
+
 const solidMeshes = [];   // mermilerin çarpacağı şeyler
 const colliders = [];     // çarpışma kutuları {minX,maxX,minZ,maxZ,h}
 const mapGroup = new THREE.Group(); scene.add(mapGroup);
@@ -168,9 +258,14 @@ function addBlock(x, z, w, d, h, color, collide = true, kind = 'box') {
       texCache[key] = texCache[key] || makeContainerTex('#' + color.toString(16).padStart(6, '0'));
       const t = texCache[key].clone(); t.needsUpdate = true; t.repeat.set(Math.max(w, d) / 3, 1);
       mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, metalness: 0.15 });
-    } else mat = new THREE.MeshStandardMaterial({ color, roughness: kind === 'sand' ? 1 : 0.75 });
+    } else if (kind === 'sand') {
+      const t = sandTex.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.max(w, d) / 2), 1);
+      mat = new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 0.06, roughness: 1 });
+    } else if (color === CRATE) {
+      mat = new THREE.MeshStandardMaterial({ map: crateTex, bumpMap: crateTex, bumpScale: 0.05, roughness: 0.82 });
+    } else mat = concreteMat(color, w, h, d);
     m = new THREE.Mesh(geo, mat);
-    m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
+    if (kind !== 'sand' && color !== CRATE) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
   }
   m.position.set(x, h / 2, z); m.castShadow = m.receiveShadow = true;
   mapGroup.add(m); solidMeshes.push(m);
@@ -182,8 +277,8 @@ const CRATE = 0xc2874a, WALLC = 0x6b7a90, PILLAR = 0x8a95a8;
 const MAPS = [
   {
     name: 'BETON ARENA',
-    sky: 0x8fb3d9, hemi: [0xe6f0ff, 0x3b3a36, 1.1], sun: [0xfff1dd, 2.2, 18, 30, 12],
-    floor: ['#5b6472', [80, 86, 96], 'rgba(20,25,35,.55)'], wall: 0x2b3445,
+    sky: 0x9cbfe3, hemi: [0xd8e8ff, 0x4a4036, 0.85], sun: [0xffe0b5, 2.9, 26, 19, 14], fog: [38, 105],
+    floor: ['#5b6472', [80, 86, 96], 'rgba(20,25,35,.55)'], wall: 0x55607a,
     packs: [[11, 0], [-11, 0]],
     blocks: [
       [0, 0, 3, 3, 3.5, PILLAR],
@@ -202,8 +297,8 @@ const MAPS = [
   },
   {
     name: 'LİMAN',
-    sky: 0xf0a868, hemi: [0xffd9b0, 0x2a2430, 0.95], sun: [0xffb36b, 2.6, -25, 14, -10],
-    floor: ['#7a746a', [110, 100, 88], 'rgba(40,32,24,.5)'], wall: 0x3b3026,
+    sky: 0xf0a868, hemi: [0xffd2a6, 0x2a2238, 0.8], sun: [0xffa860, 3.0, -26, 12, -10], fog: [30, 95],
+    floor: ['#7a746a', [110, 100, 88], 'rgba(40,32,24,.5)'], wall: 0x7a6a58,
     packs: [[11, 0], [-11, 0]],
     // [x, z, en, derinlik, yükseklik, renk, tür] — her biri haritanın karşı tarafına da aynalanır
     half: [
@@ -228,10 +323,11 @@ function loadMap(i) {
   const M = MAPS[i];
   for (const c of [...mapGroup.children]) {
     mapGroup.remove(c);
-    c.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== edgeMat) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+    c.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== edgeMat) { if (o.material.map && o.material.map !== crateTex) o.material.map.dispose(); o.material.dispose(); } });
   }
   solidMeshes.length = 0; colliders.length = 0;
   scene.background = new THREE.Color(M.sky); scene.fog.color.setHex(M.sky);
+  if (M.fog) { scene.fog.near = M.fog[0]; scene.fog.far = settings.quality === 'low' ? Math.min(80, M.fog[1]) : M.fog[1]; }
   if (hemi) { hemi.color.setHex(M.hemi[0]); hemi.groundColor.setHex(M.hemi[1]); hemi.intensity = M.hemi[2]; }
   sun.color.setHex(M.sun[0]); sun.intensity = M.sun[1]; sun.position.set(M.sun[2], M.sun[3], M.sun[4]);
 
@@ -337,7 +433,8 @@ function applyGraphics() {
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
   }
-  scene.fog.far = q === 'low' ? 80 : 110;
+  scene.fog.far = q === 'low' ? 80 : 105;
+  if (q === 'high') { setupComposer(); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
 }
 function applySettings() {
   applyVolume(); applyGraphics();
@@ -697,7 +794,31 @@ const viewModels = { rifle: makeRifle(), pistol: makePistol(), shotgun: makeShot
 const HIP = new THREE.Vector3(0.15, -0.13, -0.3), ADS = new THREE.Vector3(0, -0.075, -0.26);
 for (const k in viewModels) { viewModels[k].scale.setScalar(0.45 * (viewModels[k].userData.scaleMul || 1)); viewModels[k].position.copy(HIP); camera.add(viewModels[k]); }
 
-const flash = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
+// Namlu alevi: yıldız şeklinde, çapraz iki düzlem, her atışta farklı açı ve boy
+const flashTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, 'rgba(255,255,230,1)'); gr.addColorStop(0.18, 'rgba(255,220,120,.95)'); gr.addColorStop(0.45, 'rgba(255,140,40,.45)'); gr.addColorStop(1, 'rgba(255,90,0,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  g.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) {
+    g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 3 + Math.random() * 0.3);
+    const sg = g.createLinearGradient(0, 0, 60, 0); sg.addColorStop(0, 'rgba(255,240,180,.9)'); sg.addColorStop(1, 'rgba(255,150,40,0)');
+    g.fillStyle = sg; g.beginPath(); g.moveTo(0, -5); g.lineTo(60, 0); g.lineTo(0, 5); g.fill(); g.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const flashMat = new THREE.MeshBasicMaterial({ map: flashTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false });
+function makeFlash() {
+  const g = new THREE.Group();
+  const a = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.35), flashMat);            // önden bakış
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.22), flashMat); b.rotation.y = Math.PI / 2; b.position.z = -0.12; // yandan uzun alev
+  const c2 = b.clone(); c2.rotation.x = Math.PI / 2;
+  g.add(a, b, c2); g.visible = false; return g;
+}
+const flash = makeFlash();
+const botFlash = makeFlash(); botFlash.scale.setScalar(2.2);
+let botFlashT = 0;
 const flashLight = new THREE.PointLight(0xffb347, 0, 8);
 scene.add(flashLight);
 
@@ -705,14 +826,92 @@ scene.add(flashLight);
 const effects = [];
 function tracer(from, to, color) {
   const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9 }));
+  const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.9, toneMapped: false }));
   scene.add(line); effects.push({ obj: line, life: 0.08, max: 0.08 });
 }
 function spark(pos, color = 0xffe08a) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(0.07, 6, 6), new THREE.MeshBasicMaterial({ color, transparent: true }));
   m.position.copy(pos); scene.add(m); effects.push({ obj: m, life: 0.18, max: 0.18, grow: true });
 }
+// Kurşun deliği dokusu
+const holeTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 30);
+  gr.addColorStop(0, 'rgba(5,5,5,1)'); gr.addColorStop(0.22, 'rgba(15,12,10,.95)'); gr.addColorStop(0.4, 'rgba(40,35,30,.55)'); gr.addColorStop(1, 'rgba(40,35,30,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  g.strokeStyle = 'rgba(20,18,15,.6)'; g.lineWidth = 1.2;
+  for (let i = 0; i < 6; i++) { const a = Math.random() * 7, l = 10 + Math.random() * 14; g.beginPath(); g.moveTo(32 + Math.cos(a) * 6, 32 + Math.sin(a) * 6); g.lineTo(32 + Math.cos(a) * l, 32 + Math.sin(a) * l); g.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const holeMat = new THREE.MeshBasicMaterial({ map: holeTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4 });
+const holeGeo = new THREE.PlaneGeometry(1, 1);
+const decals = [];
+const DECAL_LIFE = 12;
+function bulletHole(hit) {
+  if (!hit.face) return;
+  const max = settings.quality === 'low' ? 15 : 50;
+  const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+  const m = new THREE.Mesh(holeGeo, holeMat.clone());
+  m.position.copy(hit.point).addScaledVector(n, 0.012);
+  m.lookAt(hit.point.clone().add(n)); m.rotateZ(Math.random() * 7);
+  m.scale.setScalar(0.14 + Math.random() * 0.06);
+  scene.add(m); decals.push({ m, t: DECAL_LIFE });
+  while (decals.length > max) { const d = decals.shift(); scene.remove(d.m); d.m.material.dispose(); }
+}
+function clearDecals() { for (const d of decals) { scene.remove(d.m); d.m.material.dispose(); } decals.length = 0; }
+// Parçacıklar: kıvılcım (parlak, yerçekimli) ve toz (büyüyen, sönen)
+const particles = [];
+const sparkGeo = new THREE.BoxGeometry(0.02, 0.02, 0.09);
+const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, toneMapped: false });
+const dustTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c);
+})();
+function impactFx(hit, onBody) {
+  const q = settings.quality;
+  const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize() : new THREE.Vector3(0, 1, 0);
+  if (onBody) {
+    // vücuda isabet: kısa kırmızı çarpma bulutu
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0xd23c3c, transparent: true, depthWrite: false }));
+    sp.position.copy(hit.point); sp.scale.setScalar(0.25); scene.add(sp);
+    particles.push({ o: sp, v: n.clone().multiplyScalar(0.6), life: 0.25, max: 0.25, grow: 2.2, dust: true });
+    return;
+  }
+  bulletHole(hit);
+  const nSpark = q === 'low' ? 2 : q === 'medium' ? 4 : 6;
+  for (let i = 0; i < nSpark; i++) {
+    const m = new THREE.Mesh(sparkGeo, sparkMat);
+    m.position.copy(hit.point);
+    const v = n.clone().multiplyScalar(rnd(2, 5)).add(new THREE.Vector3(rnd(-2.5, 2.5), rnd(0, 3), rnd(-2.5, 2.5)));
+    m.lookAt(m.position.clone().add(v)); scene.add(m);
+    particles.push({ o: m, v, life: rnd(0.15, 0.35), max: 0.35, g: 12 });
+  }
+  if (q !== 'low') {
+    const col = hit.object.material && hit.object.material.map === crateTex ? 0xb08a5a : 0xb9b4aa;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: col, transparent: true, opacity: 0.55, depthWrite: false }));
+    sp.position.copy(hit.point).addScaledVector(n, 0.08); sp.scale.setScalar(0.2); scene.add(sp);
+    particles.push({ o: sp, v: n.clone().multiplyScalar(0.8).add(new THREE.Vector3(0, 0.3, 0)), life: 0.6, max: 0.6, grow: 3.5, dust: true });
+  }
+}
+function updateParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i]; p.life -= dt;
+    if (p.g) p.v.y -= p.g * dt;
+    p.o.position.addScaledVector(p.v, dt);
+    if (p.dust) { const k = 1 - p.life / p.max; p.o.scale.setScalar((p.o.userData.s0 ??= p.o.scale.x) * (1 + k * p.grow)); p.o.material.opacity = Math.max(0, p.life / p.max) * (p.o.userData.op0 ??= p.o.material.opacity); }
+    else p.o.lookAt(p.o.position.clone().add(p.v));
+    if (p.life <= 0) { scene.remove(p.o); if (p.dust) p.o.material.dispose(); particles.splice(i, 1); }
+  }
+  for (let i = decals.length - 1; i >= 0; i--) {
+    const d = decals[i]; d.t -= dt;
+    if (d.t < 2) d.m.material.opacity = Math.max(0, d.t / 2);
+    if (d.t <= 0) { scene.remove(d.m); d.m.material.dispose(); decals.splice(i, 1); }
+  }
+  if (botFlashT > 0) { botFlashT -= dt; if (botFlashT <= 0) botFlash.visible = false; }
+}
 function updateEffects(dt) {
+  updateParticles(dt);
   for (let i = effects.length - 1; i >= 0; i--) {
     const e = effects[i]; e.life -= dt;
     e.obj.material.opacity = Math.max(0, e.life / e.max);
@@ -764,6 +963,7 @@ const gunPivot = new THREE.Group(); gunPivot.position.set(0.08, 0.5, -0.2); uppe
 const botGun = box(0.08, 0.1, 0.65, new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5 }), 0, 0, -0.3);
 botGun.add(box(0.06, 0.14, 0.07, darkMat, 0, -0.1, 0.05));
 const botMuzzle = new THREE.Object3D(); botMuzzle.position.set(0, 0, -0.35); botGun.add(botMuzzle);
+botMuzzle.add(botFlash);
 gunPivot.add(botGun);
 upper.add(torso, vest, neck);
 botGroup.traverse(o => { if (o.isMesh) o.castShadow = true; });
@@ -850,7 +1050,7 @@ const $ = id => document.getElementById(id);
 const hud = $('hud');
 
 function resetRound() {
-  stopReloadSfx();
+  stopReloadSfx(); clearDecals();
   if (!owns(player.weapon)) player.weapon = 'rifle';
   const side = online && !online.host ? -1 : 1;
   player.pos.set(0, 0, 24 * side); player.vy = 0; player.yaw = side === 1 ? 0 : Math.PI; player.pitch = 0; player.hp = 100; player.lastHow = '';
@@ -1118,7 +1318,8 @@ function tryFire(click) {
   const vm = viewModels[player.weapon];
   const muzzle = vm.userData.muzzle.getWorldPosition(new THREE.Vector3());
   vm.userData.muzzle.add(flash); flash.visible = true; flashTimer = 0.05;
-  flashLight.position.copy(muzzle); flashLight.intensity = 6;
+  flash.rotation.z = Math.random() * Math.PI; flash.scale.setScalar((W.pellets > 1 || W.sound === 'sniper' ? 1.5 : 1) * (0.8 + Math.random() * 0.4));
+  flashLight.position.copy(muzzle); flashLight.intensity = W.pellets > 1 ? 14 : 9;
 
   const moving = player.moving ? 1 : 0, air = player.ground ? 0 : 1;
   const spread = (aiming ? (W.adsSpread ?? W.spread * 0.35) : W.spread) * (1 + moving * 1.2 + air * 2.5);
@@ -1142,8 +1343,8 @@ function tryFire(click) {
         let dmg = W.dmg * (part === 'head' ? W.head : part === 'leg' ? 0.75 : 1);
         if (W.falloff) { const [a, b, mn] = W.falloff; dmg *= hit.distance <= a ? 1 : Math.max(mn, 1 - (1 - mn) * (hit.distance - a) / (b - a)); }
         totalDmg += dmg; if (part === 'head') headHit = true;
-        spark(hit.point, 0xff5050);
-      } else spark(hit.point);
+        impactFx(hit, true);
+      } else impactFx(hit, false);
     }
   }
   if (totalDmg > 0) {
@@ -1478,7 +1679,7 @@ function onNet(m) {
       break;
     case 'shot': {
       const a = v3(m.a), b = v3(m.b);
-      tracer(a, b, 0xff7a7a); bot.kick = 1;
+      tracer(a, b, 0xff7a7a); bot.kick = 1; botFlash.visible = true; botFlashT = 0.05; botFlash.rotation.z = Math.random() * 3;
       playGun(m.w, { pos: a }); if (m.w === 'shotgun' || m.w === 'sniper') setTimeout(() => mech(m.w === 'shotgun' ? 'pump' : 'bolt', null, a), 380);
       break;
     }
@@ -1618,6 +1819,7 @@ function updateBot(dt) {
     botGroup.updateMatrixWorld();
     const muzzle = botMuzzle.getWorldPosition(new THREE.Vector3());
     playGun('rifle', { pos: muzzle });
+    botFlash.visible = true; botFlashT = 0.05; botFlash.rotation.z = Math.random() * 3;
     let chance = D.acc * Math.max(0.35, Math.min(1.25, 1.35 - dist / 35));
     if (player.slideT > 0) chance *= 0.45;
     else if (player.moving) chance *= player.sprinting ? 0.6 : 0.75;
@@ -1632,7 +1834,7 @@ function updateBot(dt) {
       ray.set(muzzle, d); ray.far = 150;
       const hit = ray.intersectObjects(solidMeshes, false)[0];
       const end = hit ? hit.point : muzzle.clone().addScaledVector(d, 150);
-      tracer(muzzle, end, 0xff7a7a); if (hit) { spark(hit.point); if (hit.point.distanceTo(player.pos) < 6 && Math.random() < 0.5) ricochetSfx(hit.point); }
+      tracer(muzzle, end, 0xff7a7a); if (hit) { impactFx(hit, false); if (hit.point.distanceTo(player.pos) < 6 && Math.random() < 0.5) ricochetSfx(hit.point); }
       if (Math.random() < 0.6) whizSfx(pEye.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)));
     }
   }
@@ -1827,7 +2029,7 @@ function loop() {
   if (hitTimer > 0) { hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0; }
   updateEffects(dt);
   updateListener();
-  renderer.render(scene, camera);
+  if (composer && settings.quality === 'high') composer.render(); else renderer.render(scene, camera);
   if (settings.showFps) { fpsN++; fpsT += clock.elapsedTime - (fpsLast || 0); fpsLast = clock.elapsedTime; if (fpsT >= 0.5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
 }
 bot.pos.set(0, 0, -24); botGroup.rotation.y = Math.PI;

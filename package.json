@@ -1,6 +1,6 @@
 {
   "name": "arena-1v1",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "ZoneOfKill - 3D 1v1 arena nişancı oyunu",
   "main": "main.js",
   "dependencies": {
