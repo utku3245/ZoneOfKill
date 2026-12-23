@@ -3,7 +3,7 @@
 3D, 1v1 arena nişancı oyunu. Bota karşı ya da arkadaşınla **oda koduyla** internetten oyna.
 
 ## İndir ve oyna (Windows)
-1. [Son sürüm](https://github.com/utku3245/ZoneOfKill/releases/latest) sayfasından **ZoneOfKill.zip** dosyasını indir.
+1. **ZoneOfKill.zip** dosyasını indir ([Releases](https://github.com/utku3245/ZoneOfKill/releases) sayfasından ya da arkadaşından al).
 2. Zip'e sağ tık → **Tümünü ayıkla**.
 3. **ZoneOfKill.exe**'yi aç. (Mavi uyarı çıkarsa: **Ek bilgi → Yine de çalıştır**)
 
@@ -37,5 +37,6 @@ npm install
 npx electron .        # çalıştır
 ./build.sh            # Windows sürümü + güncelleme paketi (build/)
 ```
-Yeni sürüm: `package.json` içindeki `version`'ı artır, `./build.sh` çalıştır,
-`build/game.asar` ve `build/ZoneOfKill.zip` dosyalarını `vX.Y.Z` etiketli bir GitHub sürümüne yükle.
+Yeni sürüm: `package.json` içindeki `version`'ı artır, `./build.sh` çalıştır ve `updates/` klasörünü commit'leyip push'la.
+Oyunlar açılışta `updates/latest.json`'a bakar; daha yeni sürüm varsa `game-X.Y.Z.asar` dosyasını indirir,
+SHA-256 ile doğrular ve onunla açılır. (`main.js`/`updater.js` değişirse yeni tam zip gerekir.)

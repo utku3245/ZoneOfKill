@@ -9,7 +9,7 @@ VER=$(node -p "require('./package.json').version")
 rm -rf dist build && mkdir -p build
 npx @electron/packager . ZoneOfKill --platform=win32 --arch=x64 --out=dist --overwrite \
   --ignore="node_modules/three/(examples|src)" --ignore="node_modules/peerjs/dist/.*\.map$" \
-  --ignore="^/(dist|build)" --ignore="^/build\.sh$" \
+  --ignore="^/(dist|build|updates)" --ignore="^/build\.sh$" \
   --electron-version="$(node -p "require('electron/package.json').version")"
 # Güncelleme paketi: sadece oyunun kendisi
 STAGE=$(mktemp -d)
@@ -20,6 +20,11 @@ cp node_modules/peerjs/dist/peerjs.min.js "$STAGE/node_modules/peerjs/dist/"
 echo "{\"version\":\"$VER\"}" > "$STAGE/version.json"
 npx @electron/asar pack "$STAGE" build/game.asar
 rm -rf "$STAGE"
+# Repodaki güncelleme klasörü (oyunlar buradan güncellenir)
+rm -rf updates && mkdir -p updates
+cp build/game.asar "updates/game-$VER.asar"
+SIZE=$(stat -c %s build/game.asar); SHA=$(sha256sum build/game.asar | cut -d' ' -f1)
+echo "{\"version\":\"$VER\",\"file\":\"game-$VER.asar\",\"size\":$SIZE,\"sha256\":\"$SHA\"}" > updates/latest.json
 (cd dist && rm -rf ZoneOfKill && cp -r ZoneOfKill-win32-x64 ZoneOfKill && zip -qr9 ../build/ZoneOfKill.zip ZoneOfKill)
 ls -lh build/
 echo "Sürüm: v$VER"
