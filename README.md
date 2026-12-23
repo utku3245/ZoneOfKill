@@ -14,7 +14,7 @@ Oyun her açılışta yeni sürüm var mı diye bakar ve kendini **otomatik gün
 - El bombası, can paketleri, kayma ve eğilme
 - 2 harita: Beton Arena ve Liman
 - Mağaza, silah görünümleri, seviye sistemi, günlük görevler
-- Bot ile oyna (3 zorluk) veya arkadaşınla kod ile çevrim içi oyna
+- Bot ile oyna (3 zorluk, 4 bot tipi: Asker, Saldırgan, Nişancı, Kurnaz) veya arkadaşınla kod ile çevrim içi oyna
 - Ayarlar: ses, grafik kalitesi, FOV, fare hassasiyeti, nişangah rengi
 
 ## Kontroller

@@ -1056,7 +1056,7 @@ function resetRound() {
   player.pos.set(0, 0, 24 * side); player.vy = 0; player.yaw = side === 1 ? 0 : Math.PI; player.pitch = 0; player.hp = 100; player.lastHow = '';
   player.ammo = Object.fromEntries(Object.keys(WEAPONS).map(k => [k, WEAPONS[k].mag])); player.burstLeft = 0; player.nades = 2; player.nadeCD = 0; player.reloadT = 0; player.fireT = 0; player.slideT = 0; player.slideCD = 0; player.eye = EYE;
   bot.pos.set(0, 0, -24 * side); bot.yaw = side === 1 ? Math.PI : 0; bot.hp = 100; bot.crouch = 0;
-  net.target = null; bot.ammo = 30; bot.reloadT = 0; bot.fireT = 0; bot.seen = 0; bot.dead = false; bot.nades = 1; bot.lostT = 0;
+  net.target = null; bot.ammo = (bot.T || BOT_TYPES.soldier).mag; bot.reloadT = 0; bot.fireT = 0; bot.seen = 0; bot.dead = false; bot.nades = (bot.T || BOT_TYPES.soldier).nades; bot.lostT = 0; bot.aimT = 0; bot.mode = null; bot.engageT = 0;
   clearGrenades(); resetPacks();
   bot.vy = 0; bot.ground = true; bot.land = 0; bot.kick = 0; bot.flinch = 0; bot.deathT = 0; bot.jumpCD = 0;
   resetBotPose(); botGroup.rotation.set(0, bot.yaw, 0); botGroup.position.copy(bot.pos);
@@ -1064,6 +1064,7 @@ function resetRound() {
   updateHUD();
 }
 function startMatch(mapI) {
+  applyBotType(online && online.open ? 'soldier' : pickBotType());
   loadMap(mapI ?? (Math.random() < 0.5 ? 0 : 1));
   setOppLabels();
   score = { you: 0, bot: 0 }; matchHeads = 0; questsDoneThisMatch = []; applySkin(save.skin);
@@ -1080,7 +1081,7 @@ function setCenter(big, small = '') { $('center').innerHTML = big ? `${big}${sma
 function endRound(winner, how) {
   if (state !== 'playing') return;
   if (winner === 'you') { questEvent('round'); if (how) questEvent('kill_' + how); score.you++; feed(isOnline() ? 'Rakibi vurdun!' : 'Botu yendin!', '#38bdf8'); bot.dead = true; hitSfx(false, true); setTimeout(() => stingSfx(true), 500); }
-  else { score.bot++; feed(isOnline() ? 'Rakip seni vurdu' : 'Bot seni vurdu', '#f87171'); hurtSfx(true); setTimeout(() => stingSfx(false), 400); }
+  else { score.bot++; feed(isOnline() ? 'Rakip seni vurdu' : (bot.T ? bot.T.name.charAt(0) + bot.T.name.slice(1).toLocaleLowerCase('tr') : 'Bot') + ' seni vurdu', '#f87171'); hurtSfx(true); setTimeout(() => stingSfx(false), 400); }
   if (score.you >= WIN_SCORE || score.bot >= WIN_SCORE) {
     state = 'over'; stateT = 2;
     setCenter(winner === 'you' ? 'MAÇI KAZANDIN!' : 'MAÇI KAYBETTİN');
@@ -1275,7 +1276,7 @@ function renderShop() {
 }
 function beepSafe() { initAudio(); beep(880, 0.1, 0.15, 'triangle'); setTimeout(() => beep(1320, 0.12, 0.15, 'triangle'), 90); }
 updateMoney(); applySkin(save.skin);
-function toMenu() { updateMoney(); updateQuestBadge(); state = 'menu'; hud.classList.add('hidden'); $('menu').classList.remove('hidden'); setCenter(''); }
+function toMenu() { if (document.pointerLockElement) document.exitPointerLock(); updateMoney(); updateQuestBadge(); state = 'menu'; hud.classList.add('hidden'); $('menu').classList.remove('hidden'); setCenter(''); }
 
 // ---------------- OYUNCU SİLAHI ----------------
 function cycleWeapon(d) {
@@ -1664,7 +1665,7 @@ function beginOnlineMatch(m) {
 function setOppLabels() {
   const on = !!(online && online.open);
   $('oppScoreLabel').textContent = on ? 'RAKİP' : 'BOT';
-  $('oppBarLabel').textContent = on ? 'ARKADAŞIN' : 'RAKİP';
+  $('oppBarLabel').textContent = on ? 'ARKADAŞIN' : 'BOT · ' + (bot.T ? bot.T.name : 'ASKER');
 }
 const v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
 function onNet(m) {
@@ -1728,6 +1729,42 @@ canvas_click_setup: {
   cv.addEventListener('click', () => { if (state !== 'menu' && document.pointerLockElement !== cv && $('pause').classList.contains('hidden')) lock(); });
 }
 
+// ---------------- BOT TİPLERİ ----------------
+// Her maçta rastgele biri gelir (çevrim içinde rakip gerçek oyuncu olduğu için kullanılmaz)
+const BOT_TYPES = {
+  soldier:   { name: 'ASKER', ui: '#f87171',     desc: 'Tüfekle dengeli savaşır',                       color: 0xdc3b3b, visor: 0xff2a2a, gun: 'rifle',   sound: 'rifle',   mag: 30, reload: 2.0, nades: 1 },
+  rusher:    { name: 'SALDIRGAN', ui: '#fb923c', desc: 'Pompalıyla üstüne koşar, uzak dur!',            color: 0xf97316, visor: 0xffb020, gun: 'shotgun', sound: 'shotgun', mag: 6,  reload: 2.4, nades: 0 },
+  sniper:    { name: 'NİŞANCI', ui: '#a3e635',   desc: 'Uzaktan vurur, dürbün parıltısına dikkat et!', color: 0x4d7c0f, visor: 0x7cff4d, gun: 'sniper',  sound: 'sniper',  mag: 5,  reload: 2.6, nades: 0 },
+  trickster: { name: 'KURNAZ', ui: '#c084fc',    desc: 'Vurup kaçar, yandan dolaşır, bomba sever',      color: 0x7c3aed, visor: 0xd946ef, gun: 'smg',     sound: 'smg',     mag: 35, reload: 1.6, nades: 2 },
+};
+let lastBotType = null;
+function pickBotType() {
+  const ids = Object.keys(BOT_TYPES).filter(t => t !== lastBotType);
+  lastBotType = ids[Math.random() * ids.length | 0];
+  return lastBotType;
+}
+// Botun görünüşünü tipine göre değiştir (renk, vizör, silah)
+const botGunGeos = {
+  rifle:   new THREE.BoxGeometry(0.08, 0.1, 0.65).translate(0, 0, 0),
+  shotgun: new THREE.BoxGeometry(0.1, 0.11, 0.8).translate(0, 0, -0.07),
+  sniper:  new THREE.BoxGeometry(0.07, 0.09, 1.05).translate(0, 0, -0.2),
+  smg:     new THREE.BoxGeometry(0.08, 0.1, 0.42).translate(0, 0, 0.1),
+};
+const botScope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 10), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.4 }));
+botScope.rotation.x = Math.PI / 2; botScope.position.set(0, 0.09, -0.05);
+// Nişancının dürbün parıltısı: nişan alırken uzaktan görünür (oyuncuya uyarı)
+const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xd6f5ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+glint.position.set(0, 0, -0.16); glint.scale.setScalar(0.01); botScope.add(glint);
+function applyBotType(id) {
+  const T = BOT_TYPES[id] || BOT_TYPES.soldier;
+  bot.type = id; bot.T = T;
+  redMat.color.setHex(T.color); visorMat.emissive.setHex(T.visor);
+  botGun.geometry = botGunGeos[T.gun];
+  botMuzzle.position.z = id === 'sniper' ? -0.75 : id === 'rusher' ? -0.47 : id === 'trickster' ? -0.11 : -0.35;
+  if (id === 'sniper') botGun.add(botScope); else botGun.remove(botScope);
+  glint.scale.setScalar(0.01);
+}
+
 // ---------------- BOT YAPAY ZEKÂSI ----------------
 const tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 function updateBot(dt) {
@@ -1750,23 +1787,47 @@ function updateBot(dt) {
 
   // Hareket yönü
   let dir = new THREE.Vector2();
+  const type = bot.type || 'soldier';
+  const sideV = new THREE.Vector2(-toP.y, toP.x);
   if (canSee) {
     bot.seen += dt;
     bot.strafeT -= dt;
-    if (bot.strafeT <= 0) { bot.strafe = Math.random() < 0.5 ? -1 : 1; bot.strafeT = 0.6 + Math.random() * 1.2; }
-    const side = new THREE.Vector2(-toP.y, toP.x).multiplyScalar(bot.strafe);
-    const fwd = dist > 16 ? 0.8 : dist < 7 ? -0.7 : 0;
-    dir.copy(side).addScaledVector(toP, fwd);
+    if (bot.strafeT <= 0) { bot.strafe = Math.random() < 0.5 ? -1 : 1; bot.strafeT = (type === 'sniper' ? 1.6 : type === 'trickster' ? 0.4 : 0.6) + Math.random() * 1.2; }
+    const side = sideV.clone().multiplyScalar(bot.strafe);
+    if (type === 'rusher') {            // üstüne koşar, hafif zikzak
+      dir.copy(toP).multiplyScalar(dist > 3.5 ? 1 : 0.1).addScaledVector(side, 0.45);
+    } else if (type === 'sniper') {     // mesafe korur, nişan alırken durur
+      const fwd = dist > 32 ? 0.6 : dist < 17 ? -1 : 0;
+      if (bot.aimT > 0.2 && fwd === 0) dir.set(0, 0);
+      else dir.copy(side).multiplyScalar(0.5).addScaledVector(toP, fwd);
+    } else if (type === 'trickster') {  // kısa çatışır, sonra geri çekilir
+      bot.engageT = (bot.engageT || 0) + dt;
+      if (bot.engageT > 1.6 + Math.random() * 1.2) { bot.mode = 'retreat'; bot.modeT = 1.3; bot.engageT = 0; bot.flankSide = Math.random() < 0.5 ? -1 : 1; }
+      const fwd = dist > 14 ? 0.7 : dist < 6 ? -0.6 : 0;
+      dir.copy(side).addScaledVector(toP, fwd);
+    } else {
+      const fwd = dist > 16 ? 0.8 : dist < 7 ? -0.7 : 0;
+      dir.copy(side).addScaledVector(toP, fwd);
+    }
   } else {
     bot.seen = Math.max(0, bot.seen - dt * 3);
     dir.copy(toP);
+    if (type === 'trickster') {         // görünmüyorken yandan dolaşır
+      const flank = new THREE.Vector2(player.pos.x, player.pos.z).addScaledVector(sideV, 9 * (bot.flankSide || 1));
+      if (dist > 8) dir.set(flank.x - bot.pos.x, flank.y - bot.pos.z);
+    }
+  }
+  if (type === 'trickster' && bot.mode === 'retreat') {   // geri çekil + yana kaç
+    bot.modeT -= dt;
+    dir.copy(toP).multiplyScalar(-1).addScaledVector(sideV, 1.2 * (bot.flankSide || 1));
+    if (bot.modeT <= 0) bot.mode = null;
   }
   // Canı azsa can paketine git
   const pk = bot.hp < 50 ? nearestPack(bot.pos.x, bot.pos.z) : null;
   if (pk && (!canSee || bot.hp < 35)) dir.set(pk.x - bot.pos.x, pk.z - bot.pos.z);
   // Oyuncuyu uzun süre göremezse bomba at
   bot.lostT = canSee ? 0 : bot.lostT + dt;
-  if (bot.nades > 0 && bot.lostT > 2.5 && dist < 24 && dist > 6 && Math.random() < dt * 0.6) {
+  if (bot.nades > 0 && bot.lostT > (type === 'trickster' ? 1.5 : 2.5) && dist < 24 && dist > 6 && Math.random() < dt * (type === 'trickster' ? 1 : 0.6)) {
     bot.nades--; bot.lostT = 0; botThrow(new THREE.Vector3(player.pos.x, 0, player.pos.z));
   }
   if (dir.lengthSq() > 0) dir.normalize();
@@ -1785,14 +1846,14 @@ function updateBot(dt) {
     }
     if (!found) bot.avoid *= -1;
   }
-  const speed = D.speed * (canSee ? 0.85 : 1);
+  const speed = D.speed * (canSee ? 0.85 : 1) * (type === 'rusher' ? 1.22 : type === 'sniper' ? 0.9 : type === 'trickster' ? 1.1 : 1);
   const px = bot.pos.x, pz = bot.pos.z;
   bot.pos.x += dir.x * speed * dt; bot.pos.z += dir.y * speed * dt;
   // Zıplama: önünde alçak engel varsa üstüne çık, dövüşte ara sıra zıplayarak kaç
   bot.jumpCD -= dt;
   if (bot.ground && bot.jumpCD <= 0) {
     const ahead = lowObstacleAhead(bot.pos.x, bot.pos.z, dir);
-    const combatHop = canSee && Math.random() < dt * (0.25 + diff * 0.2);
+    const combatHop = canSee && type !== 'sniper' && Math.random() < dt * (0.25 + diff * 0.2) * (type === 'trickster' ? 2 : type === 'rusher' ? 1.4 : 1);
     if (ahead || combatHop) { bot.vy = 7; bot.ground = false; bot.jumpCD = ahead ? 0.4 : 1.2; }
   }
   bot.vy -= 20 * dt; bot.pos.y += bot.vy * dt;
@@ -1810,33 +1871,61 @@ function updateBot(dt) {
   animateBot(dt, { fwd: fwdC, side: sideC, speed: spd, aimPitch });
 
   // Ateş
+  const T = bot.T || BOT_TYPES.soldier;
   bot.fireT -= dt;
-  if (bot.reloadT > 0) { bot.reloadT -= dt; if (bot.reloadT <= 0) bot.ammo = 30; return; }
-  if (canSee && bot.seen > D.react && bot.fireT <= 0 && Math.abs(dy) < 0.3) {
-    bot.fireT = D.rate * (0.8 + Math.random() * 0.5);
-    bot.ammo--; if (bot.ammo <= 0) bot.reloadT = 2;
-    bot.kick = 1;
+  if (bot.reloadT > 0) { bot.reloadT -= dt; if (bot.reloadT <= 0) bot.ammo = T.mag; bot.aimT = 0; glint.scale.setScalar(0.01); return; }
+  // Nişancı: ateş etmeden önce nişan alır, bu sırada dürbünü parlar
+  if (type === 'sniper') {
+    if (canSee && Math.abs(dy) < 0.25 && bot.fireT <= 0) bot.aimT = (bot.aimT || 0) + dt; else bot.aimT = Math.max(0, (bot.aimT || 0) - dt * 2);
+    const need = 1.25 - diff * 0.2;
+    glint.scale.setScalar(bot.aimT > 0 ? 0.35 + Math.min(1, bot.aimT / need) * 0.9 + Math.sin(performance.now() / 60) * 0.08 : 0.01);
+    if (bot.aimT < need) return;
+  }
+  const maxRange = type === 'rusher' ? 20 : 999;
+  if (canSee && dist < maxRange && bot.seen > D.react + (type === 'sniper' ? 0.2 : 0) && bot.fireT <= 0 && Math.abs(dy) < 0.3) {
+    const rate = type === 'rusher' ? 0.95 : type === 'sniper' ? 1.8 : type === 'trickster' ? D.rate * 0.6 : D.rate;
+    bot.fireT = rate * (0.8 + Math.random() * 0.5);
+    bot.aimT = 0; glint.scale.setScalar(0.01);
+    bot.ammo--; if (bot.ammo <= 0) bot.reloadT = T.reload;
+    bot.kick = type === 'sniper' || type === 'rusher' ? 1.6 : 1;
     botGroup.updateMatrixWorld();
     const muzzle = botMuzzle.getWorldPosition(new THREE.Vector3());
-    playGun('rifle', { pos: muzzle });
+    playGun(T.sound, { pos: muzzle });
+    if (type === 'rusher') setTimeout(() => mech('pump', null, muzzle), 380);
+    if (type === 'sniper') setTimeout(() => mech('bolt', null, muzzle), 450);
     botFlash.visible = true; botFlashT = 0.05; botFlash.rotation.z = Math.random() * 3;
-    let chance = D.acc * Math.max(0.35, Math.min(1.25, 1.35 - dist / 35));
+    // isabet şansı: tipine göre mesafeyle değişir
+    let chance;
+    if (type === 'rusher') chance = D.acc * (dist < 8 ? 2.2 : dist < 14 ? 1.3 : 0.5);
+    else if (type === 'sniper') chance = D.acc * (dist < 8 ? 0.9 : 1.7);
+    else if (type === 'trickster') chance = D.acc * 1.05 * Math.max(0.3, Math.min(1.25, 1.3 - dist / 30));
+    else chance = D.acc * Math.max(0.35, Math.min(1.25, 1.35 - dist / 35));
     if (player.slideT > 0) chance *= 0.45;
     else if (player.moving) chance *= player.sprinting ? 0.6 : 0.75;
     if (!player.ground) chance *= 0.6;
     if (!bot.ground) chance *= 0.6;
-    if (Math.random() < chance) {
-      tracer(muzzle, pEye.clone().add(new THREE.Vector3(0, -0.4, 0)), 0xff7a7a);
-      damagePlayer(D.dmg);
-    } else {
-      const miss = pEye.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2.5, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * 2.5));
+    let dmg = D.dmg;
+    if (type === 'rusher') dmg = D.dmg * 5.5 * Math.max(0.25, Math.min(1, 1 - (dist - 5) / 15));
+    else if (type === 'sniper') dmg = Math.random() < 0.12 + diff * 0.08 ? 100 : D.dmg * 6;
+    else if (type === 'trickster') dmg = D.dmg * 0.9;
+    const tracerCol = type === 'sniper' ? 0xbfefff : 0xff7a7a;
+    const pellets = type === 'rusher' ? 5 : 1;
+    const hitP = Math.random() < chance;
+    for (let k = 0; k < pellets; k++) {
+      if (hitP && k === 0) {
+        tracer(muzzle, pEye.clone().add(new THREE.Vector3(0, -0.4, 0)), tracerCol);
+        continue;
+      }
+      const spreadM = type === 'rusher' ? 1.2 : 2.5;
+      const miss = pEye.clone().add(new THREE.Vector3((Math.random() - 0.5) * spreadM, (Math.random() - 0.5) * 1.5, (Math.random() - 0.5) * spreadM));
       const d = miss.sub(muzzle).normalize();
       ray.set(muzzle, d); ray.far = 150;
       const hit = ray.intersectObjects(solidMeshes, false)[0];
       const end = hit ? hit.point : muzzle.clone().addScaledVector(d, 150);
-      tracer(muzzle, end, 0xff7a7a); if (hit) { impactFx(hit, false); if (hit.point.distanceTo(player.pos) < 6 && Math.random() < 0.5) ricochetSfx(hit.point); }
-      if (Math.random() < 0.6) whizSfx(pEye.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)));
+      tracer(muzzle, end, tracerCol); if (hit) { impactFx(hit, false); if (hit.point.distanceTo(player.pos) < 6 && Math.random() < 0.5) ricochetSfx(hit.point); }
+      if (!hitP && k === 0 && Math.random() < 0.6) whizSfx(pEye.clone().add(new THREE.Vector3((Math.random() - 0.5) * 2, 0, (Math.random() - 0.5) * 2)));
     }
+    if (hitP) damagePlayer(dmg, 'bot');
   }
 }
 function damagePlayer(n, how) {
@@ -1978,7 +2067,7 @@ function loop() {
       stateT -= dt;
       const n = Math.ceil(stateT);
       if (n !== lastCount && n > 0) { lastCount = n; beep(660, 0.12, 0.12, 'sine'); }
-      setCenter(n > 0 ? String(n) : '', `Raunt ${score.you + score.bot + 1} · ${MAPS[mapIdx].name}`);
+      setCenter(n > 0 ? String(n) : '', `Raunt ${score.you + score.bot + 1} · ${MAPS[mapIdx].name}` + (!isOnline() && bot.T ? `<br><span style="color:${bot.T.ui}">Rakip: ${bot.T.name}</span> — ${bot.T.desc}` : ''));
       if (stateT <= 0) { state = 'playing'; lastCount = 0; setCenter('SAVAŞ!'); beep(1320, 0.35, 0.14, 'sine'); beep(660, 0.35, 0.1, 'triangle'); setTimeout(() => { if (state === 'playing') setCenter(''); }, 700); }
     } else if (state === 'roundEnd') {
       stateT -= dt; if (stateT <= 0) { setCenter(''); resetRound(); }
