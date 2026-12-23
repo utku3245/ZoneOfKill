@@ -943,13 +943,30 @@ function makeLeg(x) {
 }
 const LL = makeLeg(-0.14), LR = makeLeg(0.14);
 const upper = new THREE.Group(); upper.position.y = 0.56; body.add(upper);   // bel ekseni
-const torso = box(0.56, 0.56, 0.28, redMat, 0, 0.28, 0);
-const vest = box(0.58, 0.07, 0.3, darkMat, 0, 0.035, 0);          // kemer
+const torso = box(0.56, 0.56, 0.3, redMat, 0, 0.28, 0);
+const vest = box(0.565, 0.06, 0.31, darkMat, 0, 0.03, 0);          // kemer
 const neck = new THREE.Group(); neck.position.y = 0.56;
-const head = box(0.4, 0.38, 0.38, skinMat, 0, 0.19, 0);
-head.add(box(0.42, 0.085, 0.08, visorMat, 0, 0.04, -0.17));        // gözlük/vizör
-head.add(box(0.44, 0.1, 0.42, redMat, 0, 0.21, 0));                // kask
-head.add(box(0.12, 0.025, 0.02, darkMat, 0, -0.08, -0.191));        // ağız
+// Roblox kafası: kenarları yuvarlatılmış silindir, önünde gülen yüz
+const faceTex = (() => {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#f2c79b'; g.fillRect(0, 0, 512, 256);
+  g.fillStyle = '#1a1a1a';
+  for (const x of [226, 286]) { g.beginPath(); g.ellipse(x, 112, 9, 15, 0, 0, 7); g.fill(); }
+  g.strokeStyle = '#1a1a1a'; g.lineWidth = 7; g.lineCap = 'round';
+  g.beginPath(); g.arc(256, 140, 34, 0.18 * Math.PI, 0.82 * Math.PI); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const headProfile = [[0, -0.165], [0.15, -0.165], [0.175, -0.15], [0.185, -0.12], [0.185, 0.12], [0.175, 0.15], [0.15, 0.165], [0, 0.165]].map(([x, y]) => new THREE.Vector2(x, y));
+const headGeo = new THREE.LatheGeometry(headProfile, 28);
+const head = new THREE.Mesh(headGeo, new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.7 }));
+head.position.set(0, 0.175, 0);   // dokunun ortası (yüz) zaten öne (-z) bakar
+// Saç: blok blok, hafif dağınık
+const hairMat = new THREE.MeshStandardMaterial({ color: 0x4a2a1a, roughness: 0.9 });
+const hair = new THREE.Group();
+hair.add(box(0.39, 0.09, 0.39, hairMat, 0, 0.165, 0));
+for (const [x, z, h] of [[-0.12, 0.08, 0.1], [0.08, 0.1, 0.13], [-0.02, -0.06, 0.12], [0.13, -0.08, 0.09], [-0.13, -0.1, 0.08]]) hair.add(box(0.13, h, 0.13, hairMat, x, 0.2 + h / 2, z));
+hair.add(box(0.39, 0.14, 0.06, hairMat, 0, 0.1, 0.17));    // arka saç
+head.add(hair);
 neck.add(head);
 // Kollar omuzdan döner, silahı tutar
 function makeArm(x) {
