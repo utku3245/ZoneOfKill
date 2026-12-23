@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# ZoneOfKill derleme betiği
+#   dist/ZoneOfKill-win32-x64/  -> Windows uygulaması
+#   build/ZoneOfKill.zip        -> tam oyun (yeni oyuncular için)
+#   build/game.asar             -> otomatik güncelleme dosyası (sadece oyun kodu)
+set -euo pipefail
+cd "$(dirname "$0")"
+VER=$(node -p "require('./package.json').version")
+rm -rf dist build && mkdir -p build
+npx @electron/packager . ZoneOfKill --platform=win32 --arch=x64 --out=dist --overwrite \
+  --ignore="node_modules/three/(examples|src)" --ignore="node_modules/peerjs/dist/.*\.map$" \
+  --ignore="^/(dist|build)" --ignore="^/build\.sh$" \
+  --electron-version="$(node -p "require('electron/package.json').version")"
+# Güncelleme paketi: sadece oyunun kendisi
+STAGE=$(mktemp -d)
+cp index.html game.js icon.png "$STAGE/"
+mkdir -p "$STAGE/node_modules/three/build" "$STAGE/node_modules/peerjs/dist"
+cp node_modules/three/build/three.module.js "$STAGE/node_modules/three/build/"
+cp node_modules/peerjs/dist/peerjs.min.js "$STAGE/node_modules/peerjs/dist/"
+echo "{\"version\":\"$VER\"}" > "$STAGE/version.json"
+npx @electron/asar pack "$STAGE" build/game.asar
+rm -rf "$STAGE"
+(cd dist && rm -rf ZoneOfKill && cp -r ZoneOfKill-win32-x64 ZoneOfKill && zip -qr9 ../build/ZoneOfKill.zip ZoneOfKill)
+ls -lh build/
+echo "Sürüm: v$VER"

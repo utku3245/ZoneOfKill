@@ -1,0 +1,19 @@
+{
+  "name": "arena-1v1",
+  "version": "1.1.0",
+  "description": "ZoneOfKill - 3D 1v1 arena nişancı oyunu",
+  "main": "main.js",
+  "dependencies": {
+    "peerjs": "^1.5.4",
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "*",
+    "electron": "^33.0.0",
+    "peer": "^1.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/utku3245/ZoneOfKill.git"
+  }
+}

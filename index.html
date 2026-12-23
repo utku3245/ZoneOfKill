@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>ZoneOfKill</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #0b0f17; font-family: 'Segoe UI', Arial, sans-serif; color: #fff; user-select: none; }
+  canvas { display: block; }
+  #hud { position: fixed; inset: 0; pointer-events: none; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; transform: translate(-50%, -50%); }
+  #crosshair::before, #crosshair::after { content: ''; position: absolute; background: var(--ch, #fff); box-shadow: 0 0 2px #000; }
+  #crosshair::before { left: 10px; top: 0; width: 2px; height: 22px; }
+  #crosshair::after { top: 10px; left: 0; height: 2px; width: 22px; }
+  #hitmarker { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; transform: translate(-50%, -50%) rotate(45deg); opacity: 0; }
+  #hitmarker::before, #hitmarker::after { content: ''; position: absolute; background: #fff; }
+  #hitmarker::before { left: 16px; top: 0; width: 2px; height: 34px; }
+  #hitmarker::after { top: 16px; left: 0; height: 2px; width: 34px; }
+  #hitmarker.head::before, #hitmarker.head::after { background: #ff4040; }
+  .panel { position: absolute; background: rgba(10,14,24,.65); border: 1px solid rgba(255,255,255,.12); border-radius: 10px; padding: 12px 18px; backdrop-filter: blur(4px); }
+  #healthBox { left: 24px; bottom: 24px; width: 280px; }
+  .label { font-size: 12px; letter-spacing: 2px; opacity: .7; }
+  .bar { height: 14px; background: rgba(255,255,255,.12); border-radius: 7px; overflow: hidden; margin-top: 6px; }
+  .bar > div { height: 100%; width: 100%; transition: width .15s; }
+  #hpFill { background: linear-gradient(90deg, #22c55e, #4ade80); }
+  #hpText { font-size: 28px; font-weight: 700; margin-top: 4px; }
+  #ammoBox { right: 24px; bottom: 24px; text-align: right; min-width: 200px; }
+  #weaponName { font-size: 14px; letter-spacing: 2px; opacity: .8; }
+  #ammoText { font-size: 40px; font-weight: 800; }
+  #ammoText span { font-size: 20px; opacity: .6; }
+  #reloadText { color: #facc15; font-size: 14px; height: 18px; }
+  #scoreBox { left: 50%; top: 18px; transform: translateX(-50%); display: flex; gap: 18px; align-items: center; font-size: 30px; font-weight: 800; }
+  #scoreBox .you { color: #38bdf8; } #scoreBox .bot { color: #f87171; }
+  #scoreBox small { font-size: 12px; letter-spacing: 2px; opacity: .7; display: block; text-align: center; }
+  #botBox { left: 50%; top: 92px; transform: translateX(-50%); width: 260px; padding: 8px 14px; }
+  #botFill { background: linear-gradient(90deg, #ef4444, #f87171); }
+  #center { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); font-size: 52px; font-weight: 900; text-shadow: 0 4px 20px rgba(0,0,0,.6); text-align: center; }
+  #center small { display: block; font-size: 20px; font-weight: 600; opacity: .85; }
+  #damage { position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 50%, rgba(220,0,0,.55)); opacity: 0; transition: opacity .25s; }
+  #feed { position: absolute; right: 24px; top: 24px; font-size: 15px; text-align: right; }
+  #feed div { background: rgba(0,0,0,.45); padding: 4px 10px; border-radius: 6px; margin-bottom: 6px; }
+  .overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(circle at 50% 30%, rgba(30,41,59,.92), rgba(2,6,15,.97)); z-index: 10; }
+  .overlay h1 { font-size: 72px; font-weight: 900; letter-spacing: 4px; background: linear-gradient(90deg, #38bdf8, #f87171); -webkit-background-clip: text; color: transparent; }
+  .overlay h2 { font-size: 22px; opacity: .8; margin-bottom: 28px; font-weight: 500; }
+  .btn { pointer-events: auto; cursor: pointer; background: #1e293b; color: #fff; border: 2px solid #334155; border-radius: 10px; padding: 12px 28px; font-size: 18px; font-weight: 700; margin: 6px; min-width: 150px; transition: .15s; }
+  .btn:hover { border-color: #38bdf8; background: #24344d; }
+  .btn.sel { border-color: #38bdf8; background: #0c4a6e; }
+  .btn.play { background: #16a34a; border-color: #22c55e; font-size: 24px; padding: 14px 50px; margin-top: 18px; }
+  .btn.play:hover { background: #15803d; }
+  .controls { margin-top: 30px; display: grid; grid-template-columns: auto auto; gap: 6px 24px; font-size: 15px; opacity: .85; }
+  .controls b { color: #38bdf8; text-align: right; }
+  .btn small { display: block; font-size: 11px; font-weight: 500; opacity: .6; margin-top: 2px; }
+  .mainBtns { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .btn.big { min-width: 280px; font-size: 22px; padding: 14px 30px; margin: 5px; }
+  .btn.play.big { margin-top: 10px; }
+  .btn.shopc { background: #a16207; border-color: #eab308; }
+  .btn.shopc:hover { background: #854d0e; border-color: #facc15; }
+  .moneyTag { position: absolute; top: 24px; right: 30px; font-size: 26px; font-weight: 800; background: rgba(0,0,0,.35); border: 1px solid rgba(250,204,21,.4); padding: 8px 18px; border-radius: 30px; color: #fde047; }
+  .coin { color: #facc15; text-shadow: 0 0 8px #eab308; }
+  .hint { margin-top: 26px; opacity: .6; font-size: 15px; }
+  .reward { font-size: 30px; font-weight: 800; color: #fde047; margin-bottom: 20px; }
+  #shopGrid { display: flex; gap: 22px; margin-bottom: 26px; }
+  .card { width: 250px; background: rgba(15,23,42,.85); border: 2px solid #334155; border-radius: 16px; padding: 20px; text-align: center; }
+  .card.owned { border-color: #22c55e; }
+  .card h3 { font-size: 24px; letter-spacing: 2px; margin-bottom: 4px; }
+  .card .icon { height: 70px; display: flex; align-items: center; justify-content: center; margin: 8px 0 12px; }
+  .card .stats { text-align: left; font-size: 14px; margin-bottom: 16px; }
+  .card .stats div { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .card .stats span:last-child { font-weight: 700; color: #7dd3fc; }
+  .card .btn { width: 100%; margin: 0; min-width: 0; }
+  .card .btn.buy { background: #a16207; border-color: #eab308; }
+  .card .btn.buy:hover { background: #854d0e; }
+  .card .btn.cant { opacity: .5; cursor: not-allowed; }
+  .card .btn.have { background: #14532d; border-color: #22c55e; cursor: default; }
+  #toast { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); background: rgba(0,0,0,.75); padding: 10px 22px; border-radius: 10px; font-size: 18px; z-index: 20; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .sensBox { display: flex; align-items: center; gap: 14px; margin: 24px 0 6px; font-size: 17px; background: rgba(0,0,0,.3); padding: 12px 20px; border-radius: 12px; }
+  .sensBox input { width: 260px; accent-color: #38bdf8; cursor: pointer; }
+  .sensBox b { color: #38bdf8; min-width: 32px; }
+  .lvlTag { position: absolute; top: 22px; left: 30px; display: flex; align-items: center; gap: 12px; background: rgba(0,0,0,.35); border: 1px solid rgba(167,139,250,.45); padding: 8px 16px 8px 8px; border-radius: 40px; }
+  .lvlBadge { width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(135deg, #7c3aed, #38bdf8); display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: 22px; line-height: 1; }
+  .lvlBadge small { font-size: 8px; letter-spacing: 1px; opacity: .85; margin-bottom: 2px; }
+  .lvlInfo { font-size: 13px; min-width: 150px; } .lvlInfo #xpText { opacity: .8; margin-bottom: 5px; }
+  .xpBar { height: 8px; background: rgba(255,255,255,.12); border-radius: 4px; overflow: hidden; }
+  #xpFill { height: 100%; width: 0; background: linear-gradient(90deg, #a78bfa, #38bdf8); }
+  .xpc { color: #c4b5fd; }
+  .lvlup { margin-top: 10px; font-size: 26px; color: #c4b5fd; text-shadow: 0 0 14px #7c3aed; }
+  .unlock { margin-top: 6px; font-size: 17px; color: #7dd3fc; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+  .tab.sel { border-color: #38bdf8; background: #0c4a6e; }
+  #shopGrid.wrap { flex-wrap: wrap; justify-content: center; max-width: 900px; gap: 16px; }
+  .card.small { width: 270px; padding: 14px 16px; }
+  .card.small .icon { margin: 2px 0 6px; }
+  .card.locked { opacity: .65; }
+  .card .req { font-size: 13px; opacity: .7; margin-bottom: 10px; }
+  #shop h1 { font-size: 50px; }
+  #shop h2 { margin-bottom: 14px; font-size: 18px; }
+  #shop .tabs { margin-bottom: 14px; }
+  #shopGrid { margin-bottom: 14px; }
+  .nadeLine { font-size: 12px; letter-spacing: 1px; opacity: .8; margin-top: 2px; }
+  .nadeLine b { color: #a3e635; font-size: 16px; }
+  #scope { position: absolute; inset: 0; display: none; background: radial-gradient(circle at center, transparent 0 34vh, #000 34.3vh); }
+  #scope.on { display: block; }
+  #scope .sc-ring { position: absolute; left: 50%; top: 50%; width: 68vh; height: 68vh; transform: translate(-50%,-50%); border-radius: 50%; border: 3px solid #111; box-shadow: inset 0 0 40px rgba(0,0,0,.6); }
+  #scope .sc-h { position: absolute; left: calc(50% - 34vh); width: 68vh; top: 50%; height: 1px; background: #000; }
+  #scope .sc-v { position: absolute; top: 16vh; height: 68vh; left: 50%; width: 1px; background: #000; }
+  #nadeWarn { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); color: #ef4444; font-size: 26px; font-weight: 900; text-shadow: 0 0 12px #000; display: none; animation: blink .4s infinite alternate; }
+  #nadeWarn.on { display: block; }
+  @keyframes blink { from { opacity: 1; } to { opacity: .35; } }
+  .btn.questc { background: #6d28d9; border-color: #a78bfa; position: relative; }
+  .btn.questc:hover { background: #5b21b6; }
+  .badge { position: absolute; top: -8px; right: -8px; background: #ef4444; border-radius: 50%; width: 26px; height: 26px; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+  #questList { display: flex; flex-direction: column; gap: 12px; width: 640px; margin-bottom: 22px; }
+  .quest { display: flex; align-items: center; gap: 18px; background: rgba(15,23,42,.85); border: 2px solid #334155; border-radius: 14px; padding: 14px 18px; }
+  .quest.done { border-color: #eab308; } .quest.claimed { opacity: .55; border-color: #22c55e; }
+  .qmain { flex: 1; } .qtext { font-size: 19px; font-weight: 700; margin-bottom: 8px; }
+  .qbar { height: 10px; background: rgba(255,255,255,.1); border-radius: 5px; overflow: hidden; margin-bottom: 6px; }
+  .qbar div { height: 100%; background: linear-gradient(90deg, #a78bfa, #38bdf8); }
+  .qrew { font-size: 14px; color: #fde047; }
+  .quest .btn { min-width: 150px; margin: 0; }
+  .quest .btn.buy { background: #a16207; border-color: #eab308; }
+  .quest .btn.cant { opacity: .6; cursor: default; }
+  .quest .btn.have { background: #14532d; border-color: #22c55e; cursor: default; }
+  #shopGrid:not(.wrap) { flex-wrap: wrap; justify-content: center; max-width: 1150px; }
+  #shopGrid:not(.wrap) .card { width: 240px; padding: 16px; }
+  .btn.onlinec { background: #0e7490; border-color: #22d3ee; }
+  .btn.onlinec:hover { background: #155e75; }
+  .onRow { display: flex; gap: 26px; }
+  .onCard { width: 320px; background: rgba(15,23,42,.85); border: 2px solid #334155; border-radius: 16px; padding: 22px; text-align: center; }
+  .onCard h3 { font-size: 24px; letter-spacing: 2px; margin-bottom: 6px; } .onCard p { opacity: .7; margin-bottom: 14px; font-size: 14px; }
+  .onCard .btn { width: 100%; margin: 6px 0 0; min-width: 0; }
+  #roomBox { margin-top: 16px; }
+  #roomCode { font-size: 52px; font-weight: 900; letter-spacing: 10px; color: #22d3ee; text-shadow: 0 0 16px rgba(34,211,238,.5); user-select: text; }
+  #joinCode { width: 100%; font-size: 34px; font-weight: 800; letter-spacing: 10px; text-align: center; text-transform: uppercase; background: #0b1220; color: #fff; border: 2px solid #334155; border-radius: 10px; padding: 10px; outline: none; }
+  #joinCode:focus { border-color: #22d3ee; }
+  #onStatus { margin-top: 18px; min-height: 24px; font-size: 18px; color: #7dd3fc; } #onStatus.err { color: #f87171; }
+  #clickHint { position: absolute; left: 50%; top: 60%; transform: translateX(-50%); background: rgba(0,0,0,.6); padding: 10px 22px; border-radius: 10px; font-size: 20px; font-weight: 700; display: none; }
+  #clickHint.on { display: block; }
+  #shopGrid:not(.wrap) { max-height: calc(100vh - 290px); overflow-y: auto; padding: 4px 8px; }
+  #shopGrid:not(.wrap) .card { width: 205px; padding: 12px 12px; }
+  #shopGrid:not(.wrap) .card h3 { font-size: 17px; letter-spacing: 1px; min-height: 22px; }
+  #shopGrid:not(.wrap) .card .icon { height: 56px; margin: 4px 0 6px; } #shopGrid:not(.wrap) .card .icon svg { width: 150px; height: 58px; }
+  #shopGrid:not(.wrap) .card .stats { font-size: 12.5px; margin-bottom: 6px; } #shopGrid:not(.wrap) .card .stats div { padding: 2px 0; }
+  #shopGrid:not(.wrap) .card .btn { font-size: 15px; padding: 10px 6px; white-space: nowrap; }
+  .wdesc { font-size: 12px; opacity: .75; min-height: 30px; margin-bottom: 4px; } .wkey { font-size: 11px; opacity: .5; margin-bottom: 8px; }
+  .setList { width: 620px; background: rgba(15,23,42,.85); border: 2px solid #334155; border-radius: 16px; padding: 8px 22px; margin-bottom: 12px; }
+  .setRow { display: flex; align-items: center; gap: 14px; padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,.07); font-size: 17px; }
+  .setRow:last-child { border-bottom: 0; }
+  .setRow > span { flex: 1; } .setRow small { opacity: .5; font-size: 12px; }
+  .setRow input[type=range] { width: 230px; accent-color: #38bdf8; cursor: pointer; }
+  .setRow b { min-width: 36px; text-align: right; color: #38bdf8; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { background: #1e293b; color: #fff; border: 2px solid #334155; border-radius: 8px; padding: 7px 14px; font-weight: 700; cursor: pointer; font-size: 14px; }
+  .seg button.sel { border-color: #38bdf8; background: #0c4a6e; }
+  .chs button { width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--c); }
+  .chs button.sel { border-color: #fff; box-shadow: 0 0 0 2px #38bdf8; background: var(--c); }
+  .tog { background: #1e293b; color: #94a3b8; border: 2px solid #334155; border-radius: 20px; padding: 6px 16px; font-weight: 800; cursor: pointer; min-width: 92px; }
+  .tog.on { background: #14532d; color: #fff; border-color: #22c55e; }
+  .setNote { opacity: .6; font-size: 14px; margin-bottom: 8px; }
+  #fps { position: absolute; left: 12px; top: 10px; font: 700 14px monospace; color: #4ade80; text-shadow: 0 0 3px #000; }
+  #menu h1 { font-size: 62px; line-height: 1.1; }
+  #menu h2 { margin-bottom: 16px; }
+  #menu .btn.big { padding: 10px 30px; font-size: 20px; margin: 3px; }
+  #menu .label { margin: 16px 0 6px !important; }
+  #menu .hint { margin-top: 14px; }
+  @media (max-height: 760px) { #menu h1 { font-size: 52px; } #menu .btn.big { padding: 8px 26px; font-size: 18px; } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div id="hud" class="hidden">
+  <div id="damage"></div>
+  <div id="scope"><div class="sc-ring"></div><div class="sc-h"></div><div class="sc-v"></div></div>
+  <div id="nadeWarn">⚠ BOMBA!</div>
+  <div id="crosshair"></div>
+  <div id="hitmarker"></div>
+  <div id="scoreBox" class="panel">
+    <div class="you"><small>SEN</small><span id="scoreYou">0</span></div>
+    <div style="opacity:.5">:</div>
+    <div class="bot"><small id="oppScoreLabel">BOT</small><span id="scoreBot">0</span></div>
+  </div>
+  <div id="botBox" class="panel"><div class="label" id="oppBarLabel">RAKİP</div><div class="bar"><div id="botFill"></div></div></div>
+  <div id="feed"></div>
+  <div id="fps" class="hidden">0 FPS</div>
+  <div id="center"></div>
+  <div id="clickHint">Nişan almak için ekrana TIKLA</div>
+  <div id="healthBox" class="panel"><div class="label">CAN</div><div id="hpText">100</div><div class="bar"><div id="hpFill"></div></div></div>
+  <div id="ammoBox" class="panel"><div id="weaponName">TÜFEK</div><div class="nadeLine">EL BOMBASI (G) <b id="nadeCount">2</b></div><div id="ammoText">30 <span>/ 30</span></div><div id="reloadText"></div></div>
+</div>
+
+<div id="menu" class="overlay">
+  <div class="lvlTag"><div class="lvlBadge"><small>SEVİYE</small><span id="lvlNum">1</span></div><div class="lvlInfo"><div id="xpText">0 / 100 XP</div><div class="xpBar"><div id="xpFill"></div></div></div></div>
+  <div class="moneyTag"><span class="coin">●</span> <span id="moneyMenu">0</span></div>
+  <h1>ZoneOfKill</h1>
+  <h2>3 raunt kazanan maçı alır</h2>
+  <div class="mainBtns">
+    <button id="playBtn" class="btn play big">BOT İLE OYNA</button>
+    <button id="onlineBtn" class="btn big onlinec">ARKADAŞLA OYNA <small style="display:inline;font-size:13px">(kod ile)</small></button>
+    <button id="shopBtn" class="btn big shopc">MAĞAZA</button>
+    <button id="questBtn" class="btn big questc">GÖREVLER <span id="questBadge" class="badge hidden">0</span></button>
+    <button id="settingsBtn" class="btn big">AYARLAR</button>
+    <button id="controlsBtn" class="btn big">KONTROLLER</button>
+  </div>
+  <div class="label" style="margin:26px 0 8px">ZORLUK</div>
+  <div>
+    <button class="btn diff" data-d="0">Kolay<small>ödül x0.7</small></button>
+    <button class="btn diff sel" data-d="1">Normal<small>ödül x1</small></button>
+    <button class="btn diff" data-d="2">Zor<small>ödül x1.5</small></button>
+  </div>
+  <div class="hint">Maç kazan, para topla, mağazadan yeni silahlar al!</div>
+  <div id="verTag" style="position:absolute;bottom:10px;right:16px;font-size:12px;opacity:.4"></div>
+</div>
+
+<div id="shop" class="overlay hidden">
+  <div class="moneyTag"><span class="coin">●</span> <span id="moneyShop">0</span></div>
+  <h1>MAĞAZA</h1>
+  <h2>Silah al, görünümünü seç</h2>
+  <div class="tabs"><button class="btn tab sel" data-tab="guns">SİLAHLAR</button><button class="btn tab" data-tab="skins">GÖRÜNÜMLER</button></div>
+  <div id="shopGrid"></div>
+  <button id="shopBack" class="btn">← Ana menü</button>
+</div>
+
+<div id="questsPanel" class="overlay hidden">
+  <div class="moneyTag"><span class="coin">●</span> <span id="moneyQuest">0</span></div>
+  <h1>GÖREVLER</h1>
+  <h2>Her gün 3 yeni görev · <span id="questTimer"></span></h2>
+  <div id="questList"></div>
+  <button id="questBack" class="btn">← Ana menü</button>
+</div>
+
+<div id="onlinePanel" class="overlay hidden">
+  <h1>ARKADAŞLA OYNA</h1>
+  <h2>Biriniz oda kurar, diğeri kodu girip katılır</h2>
+  <div class="onRow">
+    <div class="onCard">
+      <h3>ODA KUR</h3>
+      <p>Kod oluştur ve arkadaşına söyle</p>
+      <button id="createBtn" class="btn play">ODA KUR</button>
+      <div id="roomBox" class="hidden"><div class="label">ODA KODUN</div><div id="roomCode">-----</div></div>
+    </div>
+    <div class="onCard">
+      <h3>KATIL</h3>
+      <p>Arkadaşının verdiği kodu yaz</p>
+      <input id="joinCode" maxlength="5" placeholder="KOD" autocomplete="off" spellcheck="false">
+      <button id="joinBtn" class="btn shopc">KATIL</button>
+    </div>
+  </div>
+  <div id="onStatus"></div>
+  <div class="hint" style="margin-top:6px">İkinizin de internete bağlı olması gerekiyor. Ödüller x1.2!</div>
+  <button id="onlineBack" class="btn" style="margin-top:18px">← Ana menü</button>
+</div>
+
+<div id="settingsPanel" class="overlay hidden">
+  <h1>AYARLAR</h1>
+  <div class="setList">
+    <div class="setRow"><span>Ses seviyesi</span><input type="range" id="setVol" min="0" max="100" step="5"><b id="setVolVal">80</b></div>
+    <div class="setRow"><span>Fare hassasiyeti</span><input type="range" class="sensSlider" min="0.3" max="4" step="0.1"><b class="sensVal">1.6</b></div>
+    <div class="setRow"><span>Fareyi ters çevir</span><button class="tog" id="setInvert">KAPALI</button></div>
+    <div class="setRow"><span>Görüş alanı (FOV)</span><input type="range" id="setFov" min="60" max="100" step="1"><b id="setFovVal">75</b></div>
+    <div class="setRow"><span>Grafik kalitesi</span><div class="seg"><button data-q="low">Düşük</button><button data-q="medium">Orta</button><button data-q="high">Yüksek</button></div></div>
+    <div class="setRow"><span>Nişangah rengi</span><div class="seg chs">
+      <button data-ch="#ffffff" style="--c:#ffffff"></button><button data-ch="#4ade80" style="--c:#4ade80"></button>
+      <button data-ch="#22d3ee" style="--c:#22d3ee"></button><button data-ch="#facc15" style="--c:#facc15"></button>
+      <button data-ch="#f472b6" style="--c:#f472b6"></button><button data-ch="#ef4444" style="--c:#ef4444"></button></div></div>
+    <div class="setRow"><span>FPS göstergesi</span><button class="tog" id="setFps">KAPALI</button></div>
+    <div class="setRow"><span>Tam ekran <small>(F11)</small></span><button class="tog" id="setFull">KAPALI</button></div>
+  </div>
+  <div class="setNote">Oyun takılıyorsa grafik kalitesini Düşük yap.</div>
+  <div><button id="setReset" class="btn">Varsayılana döndür</button><button id="settingsBack" class="btn">← Geri</button></div>
+</div>
+
+<div id="controlsPanel" class="overlay hidden">
+  <h1>KONTROLLER</h1>
+  <div class="controls">
+    <b>W A S D</b><span>Hareket</span>
+    <b>Fare</b><span>Nişan al</span>
+    <b>Sol tık</b><span>Ateş et</span>
+    <b>Sağ tık</b><span>Yakınlaştır / Dürbün</span>
+    <b>Shift</b><span>Koş</span>
+    <b>C</b><span>Kay (koşarken) / Eğil (dururken)</span>
+    <b>Boşluk</b><span>Zıpla</span>
+    <b>R</b><span>Şarjör değiştir</span>
+    <b>1 … 0</b><span>Silah seç (mağazada her silahın tuşu yazar)</span>
+    <b>Fare tekerleği</b><span>Silahlar arasında geç</span>
+    <b>G</b><span>El bombası at (her raunt 2 tane)</span>
+    <b>Q</b><span>Sıradaki silaha geç</span>
+    <b>Esc</b><span>Duraklat</span>
+  </div>
+  <div class="sensBox"><span>Fare hassasiyeti</span><input type="range" class="sensSlider" min="0.3" max="4" step="0.1"><b class="sensVal">1.6</b></div>
+  <button id="controlsBack" class="btn" style="margin-top:30px">← Ana menü</button>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <h1>DURAKLATILDI</h1>
+  <button id="resumeBtn" class="btn play">DEVAM ET</button>
+  <div class="sensBox"><span>Fare hassasiyeti</span><input type="range" class="sensSlider" min="0.3" max="4" step="0.1"><b class="sensVal">1.6</b></div>
+  <button id="pauseSettingsBtn" class="btn">Ayarlar</button>
+  <button id="quitBtn" class="btn">Ana menü</button>
+</div>
+
+<div id="end" class="overlay hidden">
+  <h1 id="endTitle">KAZANDIN!</h1>
+  <h2 id="endScore">5 - 3</h2>
+  <div id="endReward" class="reward">+0</div>
+  <button id="againBtn" class="btn play">TEKRAR OYNA</button>
+  <button id="menuBtn" class="btn">Ana menü</button>
+</div>
+
+<div id="toast"></div>
+<script src="./node_modules/peerjs/dist/peerjs.min.js"></script>
+<script type="importmap">
+{ "imports": { "three": "./node_modules/three/build/three.module.js" } }
+</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
