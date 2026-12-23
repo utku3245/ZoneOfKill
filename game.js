@@ -930,36 +930,38 @@ const bootMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.8
 // İskelet: botGroup (konum + yön) → rig (düşme) → body (zıplama/sallanma) → kalçalar/üst gövde
 const rig = new THREE.Group(); botGroup.add(rig);
 const body = new THREE.Group(); rig.add(body);
+// Roblox tarzı kısa ve tıknaz vücut (R6 oranları): bacak 2 birim, gövde 2x2, kafa ~1.4
 function makeLeg(x) {
-  const hip = new THREE.Group(); hip.position.set(x, 0.88, 0);
-  const thigh = box(0.22, 0.44, 0.26, darkMat, 0, -0.22, 0);
-  const knee = new THREE.Group(); knee.position.y = -0.44;
-  const shin = box(0.2, 0.42, 0.24, darkMat, 0, -0.21, 0);
-  const boot = box(0.22, 0.1, 0.32, bootMat, 0, -0.4, -0.04);
+  const hip = new THREE.Group(); hip.position.set(x, 0.56, 0);
+  const thigh = box(0.27, 0.29, 0.27, darkMat, 0, -0.14, 0);
+  const knee = new THREE.Group(); knee.position.y = -0.28;
+  const shin = box(0.27, 0.24, 0.27, darkMat, 0, -0.12, 0);
+  const boot = box(0.28, 0.06, 0.31, bootMat, 0, -0.25, -0.015);
   knee.add(shin, boot); hip.add(thigh, knee); body.add(hip);
   thigh.userData.part = shin.userData.part = 'leg';
   return { hip, knee, thigh, shin, boot };
 }
 const LL = makeLeg(-0.14), LR = makeLeg(0.14);
-const upper = new THREE.Group(); upper.position.y = 0.88; body.add(upper);   // bel ekseni
-const torso = box(0.6, 0.7, 0.32, redMat, 0, 0.34, 0);
-const vest = box(0.62, 0.36, 0.34, darkMat, 0, 0.4, 0);
-const neck = new THREE.Group(); neck.position.y = 0.72; 
-const head = box(0.34, 0.34, 0.34, skinMat, 0, 0.17, 0);
-head.add(box(0.36, 0.1, 0.1, visorMat, 0, 0.03, -0.15));
-head.add(box(0.38, 0.1, 0.38, redMat, 0, 0.18, 0));
+const upper = new THREE.Group(); upper.position.y = 0.56; body.add(upper);   // bel ekseni
+const torso = box(0.56, 0.56, 0.28, redMat, 0, 0.28, 0);
+const vest = box(0.58, 0.07, 0.3, darkMat, 0, 0.035, 0);          // kemer
+const neck = new THREE.Group(); neck.position.y = 0.56;
+const head = box(0.4, 0.38, 0.38, skinMat, 0, 0.19, 0);
+head.add(box(0.42, 0.085, 0.08, visorMat, 0, 0.04, -0.17));        // gözlük/vizör
+head.add(box(0.44, 0.1, 0.42, redMat, 0, 0.21, 0));                // kask
+head.add(box(0.12, 0.025, 0.02, darkMat, 0, -0.08, -0.191));        // ağız
 neck.add(head);
 // Kollar omuzdan döner, silahı tutar
 function makeArm(x) {
-  const sh = new THREE.Group(); sh.position.set(x, 0.62, 0);
-  const arm = box(0.15, 0.56, 0.17, redMat, 0, -0.26, 0);
-  const hand = box(0.12, 0.1, 0.12, skinMat, 0, -0.56, 0);
+  const sh = new THREE.Group(); sh.position.set(x, 0.5, 0);
+  const arm = box(0.27, 0.5, 0.27, redMat, 0, -0.22, 0);
+  const hand = box(0.2, 0.08, 0.2, skinMat, 0, -0.5, 0);
   sh.add(arm, hand); upper.add(sh); arm.userData.part = 'body';
   return { sh, arm };
 }
-const AL = makeArm(-0.37), AR = makeArm(0.37);
-AL.sh.rotation.set(-1.25, 0, 0.35); AR.sh.rotation.set(-1.3, 0, -0.1);
-const gunPivot = new THREE.Group(); gunPivot.position.set(0.08, 0.5, -0.2); upper.add(gunPivot);
+const AL = makeArm(-0.415), AR = makeArm(0.415);
+AL.sh.rotation.set(-1.25, 0, 0.4); AR.sh.rotation.set(-1.3, 0, -0.08);
+const gunPivot = new THREE.Group(); gunPivot.position.set(0.1, 0.34, -0.25); upper.add(gunPivot);
 const botGun = box(0.08, 0.1, 0.65, new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5 }), 0, 0, -0.3);
 botGun.add(box(0.06, 0.14, 0.07, darkMat, 0, -0.1, 0.05));
 const botMuzzle = new THREE.Object3D(); botMuzzle.position.set(0, 0, -0.35); botGun.add(botMuzzle);
@@ -974,9 +976,9 @@ const botHitMeshes = [torso, vest, head, LL.thigh, LL.shin, LR.thigh, LR.shin, A
 
 function resetBotPose() {
   rig.rotation.set(0, 0, 0); rig.position.set(0, 0, 0); body.position.set(0, 0, 0);
-  upper.rotation.set(0, 0, 0); neck.rotation.set(0, 0, 0); gunPivot.rotation.set(0, 0, 0); gunPivot.position.z = -0.2;
+  upper.rotation.set(0, 0, 0); neck.rotation.set(0, 0, 0); gunPivot.rotation.set(0, 0, 0); gunPivot.position.z = -0.25;
   for (const L of [LL, LR]) { L.hip.rotation.set(0, 0, 0); L.knee.rotation.set(0, 0, 0); }
-  AL.sh.rotation.set(-1.25, 0, 0.35); AR.sh.rotation.set(-1.3, 0, -0.1);
+  AL.sh.rotation.set(-1.25, 0, 0.4); AR.sh.rotation.set(-1.3, 0, -0.08);
 }
 const lerp = (a, b, t) => a + (b - a) * Math.min(1, t);
 function animateBot(dt, info) {
@@ -1009,14 +1011,14 @@ function animateBot(dt, info) {
   }
   // Gövde: zıplama yaylanması, yürürken iniş-çıkış, nefes
   const bob = bot.ground ? Math.abs(Math.sin(ph)) * 0.05 * amt : 0;
-  body.position.y = bob - bot.land * 0.16 + Math.sin(t * 2.2) * 0.008 - (bot.crouch || 0) * 0.42;
+  body.position.y = bob - bot.land * 0.16 + Math.sin(t * 2.2) * 0.008 - (bot.crouch || 0) * 0.25;
   if (bot.crouch > 0.05 && bot.ground) for (const L of [LL, LR]) { L.hip.rotation.x += 0.9 * bot.crouch; L.knee.rotation.x -= 1.5 * bot.crouch; }
   // Bel: hareket yönüne eğilme + nişan + geri tepme + vurulma sarsıntısı
   upper.rotation.x = lerp(upper.rotation.x, -0.12 * fwd * amt + aimPitch * 0.5 + bot.kick * 0.12 + bot.flinch * 0.35, dt * 14);
   upper.rotation.z = lerp(upper.rotation.z, -0.1 * side * amt + Math.sin(ph) * 0.03 * amt + bot.flinch * 0.12 * bot.flinchDir, dt * 12);
   upper.rotation.y = lerp(upper.rotation.y, Math.sin(ph) * 0.06 * amt, dt * 10);
   neck.rotation.x = lerp(neck.rotation.x, aimPitch * 0.5, dt * 10);
-  gunPivot.position.z = -0.2 + bot.kick * 0.07;
+  gunPivot.position.z = -0.25 + bot.kick * 0.07;
   gunPivot.rotation.x = bot.kick * 0.15 + (bot.reloadT > 0 ? -0.6 : 0);
   AL.sh.rotation.x = lerp(AL.sh.rotation.x, bot.reloadT > 0 ? -0.6 + Math.sin(t * 12) * 0.2 : -1.25, dt * 10);
   bot.kick = Math.max(0, bot.kick - dt * 10);
@@ -1028,7 +1030,7 @@ function animateBotDeath(dt) {
   const k = Math.min(1, bot.deathT / 0.7), e = k * k;
   // Önce dizlerin üstüne çöker, sonra yana-arkaya devrilir
   for (const L of [LL, LR]) { L.knee.rotation.x = lerp(L.knee.rotation.x, -1.6, dt * 10); L.hip.rotation.x = lerp(L.hip.rotation.x, 1.1, dt * 8); }
-  body.position.y = lerp(body.position.y, -0.45, dt * 8);
+  body.position.y = lerp(body.position.y, -0.28, dt * 8);
   upper.rotation.x = lerp(upper.rotation.x, 0.5, dt * 6);
   rig.rotation.x = 1.35 * e; rig.rotation.z = 0.35 * e * bot.flinchDir;
   rig.position.y = -0.1 * e;
@@ -1385,7 +1387,7 @@ function throwGrenade() {
   updateHUD();
 }
 function botThrow(target) {
-  const origin = new THREE.Vector3(bot.pos.x, 1.7, bot.pos.z);
+  const origin = new THREE.Vector3(bot.pos.x, 1.4, bot.pos.z);
   const T = 1.05;
   const aim = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3));
   const vel = new THREE.Vector3((aim.x - origin.x) / T, (aim.y + 0.1 - origin.y) / T + 0.5 * G * T, (aim.z - origin.z) / T);
@@ -1447,7 +1449,7 @@ function explode(pos, owner) {
   shake = Math.max(shake, Math.max(0, 1 - pd / 18) * 0.6);
   if (state !== 'playing') return;
   if (!bot.dead && !isOnline()) {
-    const bd = dmgAt(new THREE.Vector3(bot.pos.x, 1.1, bot.pos.z));
+    const bd = dmgAt(new THREE.Vector3(bot.pos.x, 0.8, bot.pos.z));
     if (bd > 0) {
       bot.hp -= bd; bot.seen = 10; bot.flinch = 1.5; bot.flinchDir = Math.random() < 0.5 ? -1 : 1;
       if (owner === 'you') { showHitmarker(false); hitSfx(false, false); }
@@ -1773,7 +1775,7 @@ function updateBot(dt) {
   if (bot.dead) { animateBotDeath(dt); return; }
   if (state !== 'playing') return;
 
-  const botEye = tmpA.set(bot.pos.x, bot.pos.y + 1.55, bot.pos.z);
+  const botEye = tmpA.set(bot.pos.x, bot.pos.y + 1.32, bot.pos.z);
   const pEye = tmpB.set(player.pos.x, player.pos.y + player.eye - 0.1, player.pos.z);
   const canSee = lineOfSight(botEye, pEye);
   const toP = new THREE.Vector2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z);
@@ -1867,7 +1869,7 @@ function updateBot(dt) {
   const vx = (bot.pos.x - px) / dt, vz = (bot.pos.z - pz) / dt, spd = Math.hypot(vx, vz);
   const fx = -Math.sin(bot.yaw), fz = -Math.cos(bot.yaw);
   const fwdC = spd > 0.1 ? (vx * fx + vz * fz) / spd : 0, sideC = spd > 0.1 ? (vx * -fz + vz * fx) / spd : 0;
-  const aimPitch = Math.atan2((player.pos.y + player.eye) - (bot.pos.y + 1.5), Math.max(1, dist));
+  const aimPitch = Math.atan2((player.pos.y + player.eye) - (bot.pos.y + 1.3), Math.max(1, dist));
   animateBot(dt, { fwd: fwdC, side: sideC, speed: spd, aimPitch });
 
   // Ateş
