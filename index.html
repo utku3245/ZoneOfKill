@@ -136,6 +136,11 @@
   .onCard { width: 320px; background: rgba(15,23,42,.85); border: 2px solid #334155; border-radius: 16px; padding: 22px; text-align: center; }
   .onCard h3 { font-size: 24px; letter-spacing: 2px; margin-bottom: 6px; } .onCard p { opacity: .7; margin-bottom: 14px; font-size: 14px; }
   .onCard .btn { width: 100%; margin: 6px 0 0; min-width: 0; }
+  .omRow { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .onCard .btn.om { margin: 0; padding: 8px 4px; font-size: 14px; --mc: #38bdf8; border-color: #334155; }
+  .onCard .btn.om.gun { --mc: #fbbf24; } .onCard .btn.om.head { --mc: #f472b6; } .onCard .btn.om.one { --mc: #f87171; }
+  .onCard .btn.om.sel { border-color: var(--mc); color: var(--mc); background: rgba(30,41,59,.95); }
+  #omDesc { font-size: 12px; opacity: .75; min-height: 32px; margin: 8px 0 4px; }
   #roomBox { margin-top: 16px; }
   #roomCode { font-size: 52px; font-weight: 900; letter-spacing: 10px; color: #22d3ee; text-shadow: 0 0 16px rgba(34,211,238,.5); user-select: text; }
   #joinCode { width: 100%; font-size: 34px; font-weight: 800; letter-spacing: 10px; text-align: center; text-transform: uppercase; background: #0b1220; color: #fff; border: 2px solid #334155; border-radius: 10px; padding: 10px; outline: none; }
@@ -196,6 +201,24 @@
   .modeCard b { display: block; font-size: 22px; letter-spacing: 1px; color: var(--mc); margin-bottom: 6px; }
   .modeCard span { font-size: 14px; opacity: .85; line-height: 1.35; }
   .modeCard.gun { --mc: #fbbf24; } .modeCard.head { --mc: #f472b6; } .modeCard.one { --mc: #f87171; }
+  .pBadge { font-size: 18px; margin-right: -4px; }
+  .achOpen { width: 100%; margin: 0 0 10px; background: #78350f; border-color: #fbbf24; }
+  #achPanel { justify-content: flex-start; padding-top: 3vh; overflow-y: auto; }
+  #achPanel h1 { font-size: 46px; margin-bottom: 4px; } #achPanel h2 { margin-bottom: 10px; }
+  #achList { width: min(980px, 94vw); margin-bottom: 14px; }
+  .achCat { font-weight: 800; letter-spacing: 2px; color: #94a3b8; margin: 14px 0 6px; font-size: 14px; }
+  .achGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .ach { --tc: #888; display: flex; align-items: center; gap: 12px; background: rgba(15,23,42,.85); border: 2px solid #334155; border-left: 5px solid var(--tc); border-radius: 12px; padding: 9px 12px; opacity: .78; }
+  .ach.got { opacity: 1; border-color: var(--tc); background: rgba(30,27,10,.85); }
+  .achIcon { font-size: 30px; width: 40px; text-align: center; filter: grayscale(1); } .ach.got .achIcon { filter: none; }
+  .achMain { flex: 1; min-width: 0; } .achName { font-weight: 800; font-size: 16px; }
+  .achTier { font-size: 11px; color: var(--tc); margin-left: 6px; letter-spacing: 1px; }
+  .achDesc { font-size: 13px; opacity: .8; margin: 2px 0 5px; } .achRew { font-size: 12px; opacity: .85; }
+  .achBtn { min-width: 0 !important; padding: 7px 10px !important; font-size: 13px !important; margin: 0 !important; }
+  #achPop { --tc: #fbbf24; position: fixed; top: 18px; left: 50%; transform: translate(-50%, -140%); transition: transform .4s cubic-bezier(.2,1.4,.4,1); z-index: 60; display: flex; align-items: center; gap: 14px; background: rgba(15,15,10,.92); border: 2px solid var(--tc); border-radius: 14px; padding: 10px 22px 10px 14px; box-shadow: 0 0 30px color-mix(in srgb, var(--tc) 45%, transparent); pointer-events: none; }
+  #achPop.show { transform: translate(-50%, 0); }
+  #achPopIcon { font-size: 38px; } .achPopTitle { font-size: 12px; letter-spacing: 2px; color: var(--tc); font-weight: 800; }
+  #achPopName { font-size: 20px; font-weight: 800; } #achPopRew { font-size: 13px; opacity: .85; }
   .hidden { display: none !important; }
 </style>
 </head>
@@ -221,7 +244,7 @@
 </div>
 
 <div id="menu" class="overlay">
-  <div class="lvlTag profileCard" id="profileCard" title="Profil"><canvas id="profAvatar" width="108" height="108"></canvas><div class="lvlInfo"><div class="pName"><span id="profName">Oyuncu</span><span class="pLvl">Sv <span id="lvlNum">1</span></span></div><div id="xpText">0 / 100 XP</div><div class="xpBar"><div id="xpFill"></div></div></div></div>
+  <div class="lvlTag profileCard" id="profileCard" title="Profil"><canvas id="profAvatar" width="108" height="108"></canvas><div class="lvlInfo"><div class="pName"><span id="profBadge" class="pBadge"></span><span id="profName">Oyuncu</span><span class="pLvl">Sv <span id="lvlNum">1</span></span></div><div id="xpText">0 / 100 XP</div><div class="xpBar"><div id="xpFill"></div></div></div></div>
   <div class="moneyTag"><span class="coin">●</span> <span id="moneyMenu">0</span></div>
   <h1>ZoneOfKill</h1>
   <h2>1v1 silah arenası</h2>
@@ -277,13 +300,15 @@
   <div class="onRow">
     <div class="onCard">
       <h3>ODA KUR</h3>
-      <p>Kod oluştur ve arkadaşına söyle</p>
+      <p>Modu seç, kod oluştur ve arkadaşına söyle</p>
+      <div class="omRow"><button class="btn om sel" data-om="classic">Klasik</button><button class="btn om gun" data-om="gun">Silah Oyunu</button><button class="btn om head" data-om="head">Sadece Kafa</button><button class="btn om one" data-om="one">Tek Vuruş</button></div>
+      <div id="omDesc"></div>
       <button id="createBtn" class="btn play">ODA KUR</button>
       <div id="roomBox" class="hidden"><div class="label">ODA KODUN</div><div id="roomCode">-----</div></div>
     </div>
     <div class="onCard">
       <h3>KATIL</h3>
-      <p>Arkadaşının verdiği kodu yaz</p>
+      <p>Arkadaşının verdiği kodu yaz. Modu oda sahibi seçer.</p>
       <input id="joinCode" maxlength="5" placeholder="KOD" autocomplete="off" spellcheck="false">
       <button id="joinBtn" class="btn shopc">KATIL</button>
     </div>
@@ -323,10 +348,19 @@
       <div class="swRow"><span>Teçhizat</span><div id="sw_hair"></div></div>
       <div class="swRow"><span>Ten</span><div id="sw_skin"></div></div>
     </div>
+    <button id="achBtn" class="btn achOpen">🏆 BAŞARIMLAR</button>
     <div class="profSec"><div class="label">İSTATİSTİKLER</div><div id="profStats"></div></div>
     <button id="profileBack" class="btn">← Ana menü</button>
   </div>
 </div>
+
+<div id="achPanel" class="overlay hidden">
+  <h1>BAŞARIMLAR</h1>
+  <h2><span id="achCount"></span> · Açtığın bir başarımı rozet yap: adının yanında görünür, arkadaşın da görür</h2>
+  <div id="achList"></div>
+  <div><button id="achNoBadge" class="btn">Rozeti kaldır</button><button id="achBack" class="btn">← Profil</button></div>
+</div>
+<div id="achPop"><div id="achPopIcon"></div><div><div class="achPopTitle">BAŞARIM AÇILDI!</div><div id="achPopName"></div><div id="achPopRew"></div></div></div>
 
 <div id="controlsPanel" class="overlay hidden">
   <h1>KONTROLLER</h1>

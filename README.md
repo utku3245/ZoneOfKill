@@ -19,6 +19,8 @@
 - 4 oyun modu: Klasik, Silah Oyunu, Sadece Kafa, Tek Vuruş
 - Profil: adın, asker renklerin ve istatistiklerin
 - Mağaza, genel ve silaha özel görünümler (Dijital, Karbon, Alev, Elmas), seviye sistemi, günlük görevler
+- 22 başarım ve rozetler
+- Arkadaşla oynarken de 4 mod (modu oda sahibi seçer)
 - Bot ile oyna (3 zorluk, 4 bot tipi: Asker, Saldırgan, Nişancı, Kurnaz) veya arkadaşınla kod ile çevrim içi oyna
 - Ayarlar: ses, grafik kalitesi, FOV, fare hassasiyeti, nişangah rengi
 
