@@ -2,18 +2,23 @@
 
 3D, 1v1 arena nişancı oyunu. Bota karşı ya da arkadaşınla **oda koduyla** internetten oyna.
 
-## İndir ve oyna (Windows)
-1. **ZoneOfKill.zip** dosyasını indir ([Releases](https://github.com/utku3245/ZoneOfKill/releases) sayfasından ya da arkadaşından al).
-2. Zip'e sağ tık → **Tümünü ayıkla**.
-3. **ZoneOfKill.exe**'yi aç. (Mavi uyarı çıkarsa: **Ek bilgi → Yine de çalıştır**)
+## ⬇️ İndir ve oyna (Windows)
 
-Oyun her açılışta yeni sürüm var mı diye bakar ve kendini **otomatik günceller**.
+### 👉 [ZoneOfKill.zip'i İNDİR](https://github.com/utku3245/ZoneOfKill/raw/main/indir/ZoneOfKill.zip) 👈
+(Linke tıkla, indirme hemen başlar. Yaklaşık 100 MB.)
+
+1. İnen **ZoneOfKill.zip** dosyasına sağ tıkla → **Tümünü ayıkla**.
+2. Çıkan klasörde **ZoneOfKill.exe**'yi aç. (Mavi uyarı çıkarsa: **Ek bilgi → Yine de çalıştır**)
+3. Oyun her açılışta yeni sürüm var mı diye bakar ve kendini **otomatik günceller**. İlk açılışta internet açık olsun.
+4. Oyun kasarsa: **Ayarlar → Grafik kalitesi → Orta** ya da **Patates**.
 
 ## Özellikler
 - 10 silah (tüfek, tabanca, pompalı, sniper, hafif makineli, çifte, makineli, seri tüfek, altıpatlar, nişancı tüfeği)
 - El bombası, can paketleri, kayma ve eğilme
-- 2 harita: Beton Arena ve Liman
-- Mağaza, silah görünümleri, seviye sistemi, günlük görevler
+- 2 harita: Beton Arena ve Liman, gerçekçi grafikler (5 grafik modu: Patates → Yüksek Detay)
+- 4 oyun modu: Klasik, Silah Oyunu, Sadece Kafa, Tek Vuruş
+- Profil: adın, asker renklerin ve istatistiklerin
+- Mağaza, genel ve silaha özel görünümler (Dijital, Karbon, Alev, Elmas), seviye sistemi, günlük görevler
 - Bot ile oyna (3 zorluk, 4 bot tipi: Asker, Saldırgan, Nişancı, Kurnaz) veya arkadaşınla kod ile çevrim içi oyna
 - Ayarlar: ses, grafik kalitesi, FOV, fare hassasiyeti, nişangah rengi
 
