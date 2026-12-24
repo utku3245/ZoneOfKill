@@ -91,6 +91,14 @@
   .card.small { width: 270px; padding: 14px 16px; }
   .card.small .icon { margin: 2px 0 6px; }
   .card.locked { opacity: .65; }
+  #shopGrid.ws { flex-direction: column; align-items: center; gap: 14px; max-width: 1000px; }
+  .wsChips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+  .wsChips .chip { min-width: 0; padding: 7px 14px; font-size: 14px; margin: 0; }
+  .wsChips .chip.sel { border-color: #fbbf24; background: #78350f; }
+  .wsCards { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; }
+  .wsCards .card.small { width: 190px; }
+  .wsCards .card .icon svg { width: 160px; }
+  .wsNote { font-size: 14px; opacity: .75; }
   .card .req { font-size: 13px; opacity: .7; margin-bottom: 10px; }
   #shop h1 { font-size: 50px; }
   #shop h2 { margin-bottom: 14px; font-size: 18px; }
@@ -250,7 +258,7 @@
   <div class="moneyTag"><span class="coin">●</span> <span id="moneyShop">0</span></div>
   <h1>MAĞAZA</h1>
   <h2>Silah al, görünümünü seç</h2>
-  <div class="tabs"><button class="btn tab sel" data-tab="guns">SİLAHLAR</button><button class="btn tab" data-tab="skins">GÖRÜNÜMLER</button></div>
+  <div class="tabs"><button class="btn tab sel" data-tab="guns">SİLAHLAR</button><button class="btn tab" data-tab="skins">GÖRÜNÜMLER</button><button class="btn tab" data-tab="wskins">SİLAHA ÖZEL</button></div>
   <div id="shopGrid"></div>
   <button id="shopBack" class="btn">← Ana menü</button>
 </div>
@@ -292,7 +300,7 @@
     <div class="setRow"><span>Fare hassasiyeti</span><input type="range" class="sensSlider" min="0.3" max="4" step="0.1"><b class="sensVal">1.6</b></div>
     <div class="setRow"><span>Fareyi ters çevir</span><button class="tog" id="setInvert">KAPALI</button></div>
     <div class="setRow"><span>Görüş alanı (FOV)</span><input type="range" id="setFov" min="60" max="100" step="1"><b id="setFovVal">75</b></div>
-    <div class="setRow"><span>Grafik kalitesi</span><div class="seg"><button data-q="low">Düşük</button><button data-q="medium">Orta</button><button data-q="high">Yüksek</button></div></div>
+    <div class="setRow"><span>Grafik kalitesi</span><div class="seg"><button data-q="potato">Patates</button><button data-q="low">Düşük</button><button data-q="medium">Orta</button><button data-q="high">Yüksek</button><button data-q="ultra">Yüksek Detay</button></div></div>
     <div class="setRow"><span>Nişangah rengi</span><div class="seg chs">
       <button data-ch="#ffffff" style="--c:#ffffff"></button><button data-ch="#4ade80" style="--c:#4ade80"></button>
       <button data-ch="#22d3ee" style="--c:#22d3ee"></button><button data-ch="#facc15" style="--c:#facc15"></button>
@@ -300,7 +308,7 @@
     <div class="setRow"><span>FPS göstergesi</span><button class="tog" id="setFps">KAPALI</button></div>
     <div class="setRow"><span>Tam ekran <small>(F11)</small></span><button class="tog" id="setFull">KAPALI</button></div>
   </div>
-  <div class="setNote">Oyun takılıyorsa grafik kalitesini Düşük yap.</div>
+  <div class="setNote">Oyun takılıyorsa grafik kalitesini Patates yap.</div>
   <div><button id="setReset" class="btn">Varsayılana döndür</button><button id="settingsBack" class="btn">← Geri</button></div>
 </div>
 
@@ -312,7 +320,7 @@
     <div class="profSec"><div class="label">KARAKTERİN</div>
       <div class="swRow"><span>Gömlek</span><div id="sw_shirt"></div></div>
       <div class="swRow"><span>Pantolon</span><div id="sw_pants"></div></div>
-      <div class="swRow"><span>Saç</span><div id="sw_hair"></div></div>
+      <div class="swRow"><span>Teçhizat</span><div id="sw_hair"></div></div>
       <div class="swRow"><span>Ten</span><div id="sw_skin"></div></div>
     </div>
     <div class="profSec"><div class="label">İSTATİSTİKLER</div><div id="profStats"></div></div>

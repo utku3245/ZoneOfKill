@@ -13,7 +13,7 @@ npx @electron/packager . ZoneOfKill --platform=win32 --arch=x64 --out=dist --ove
   --electron-version="$(node -p "require('electron/package.json').version")"
 # Güncelleme paketi: sadece oyunun kendisi
 STAGE=$(mktemp -d)
-cp index.html game.js icon.png "$STAGE/"
+cp index.html game.js tex.js icon.png "$STAGE/"
 cp -r vendor "$STAGE/"
 mkdir -p "$STAGE/node_modules/three/build" "$STAGE/node_modules/peerjs/dist"
 cp node_modules/three/build/three.module.js "$STAGE/node_modules/three/build/"

@@ -3,6 +3,17 @@ import { EffectComposer } from './vendor/postprocessing/EffectComposer.js';
 import { RenderPass } from './vendor/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from './vendor/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from './vendor/postprocessing/OutputPass.js';
+import { ShaderPass } from './vendor/postprocessing/ShaderPass.js';
+import { GTAOPass } from './vendor/postprocessing/GTAOPass.js';
+import { Sky } from './vendor/objects/Sky.js';
+import { RoundedBoxGeometry } from './vendor/geometries/RoundedBoxGeometry.js';
+import * as TEX from './tex.js';
+// Kapsül şeklinin kutuplarında bozuk (sıfır uzunlukta) yüzey yönleri olabiliyor: onları düzelt
+function capsuleGeo(r, len, cs = 4, rs = 8) {
+  const g = new THREE.CapsuleGeometry(r, len, cs, rs), N = g.attributes.normal, P = g.attributes.position;
+  for (let i = 0; i < N.count; i++) if (Math.hypot(N.getX(i), N.getY(i), N.getZ(i)) < 0.5) N.setXYZ(i, 0, Math.sign(P.getY(i)) || 1, 0);
+  return g;
+}
 
 // ---------------- AYARLAR ----------------
 const DIFFS = [
@@ -56,18 +67,19 @@ const SHOP = [
 ];
 const REWARD_MULT = [0.7, 1, 1.5];
 const SAVE_KEY = 'arena1v1_save';
-let save = { money: 0, owned: ['rifle'], level: 1, xp: 0, skins: ['default'], skin: 'default' };
+let save = { money: 0, owned: ['rifle'], level: 1, xp: 0, skins: ['default'], skin: 'default', wskins: {}, wskin: {} };
 try {
   const d = JSON.parse(localStorage.getItem(SAVE_KEY));
   if (d && Array.isArray(d.owned)) save = {
     money: d.money | 0, owned: d.owned, level: Math.max(1, d.level | 0), xp: d.xp | 0,
     skins: Array.isArray(d.skins) ? d.skins : ['default'], skin: d.skin || 'default', quests: d.quests || null,
     profile: d.profile || null, stats: d.stats || null,
+    wskins: (d.wskins && typeof d.wskins === 'object') ? d.wskins : {}, wskin: (d.wskin && typeof d.wskin === 'object') ? d.wskin : {},
   };
 } catch (e) {}
 if (!save.skins.includes('default')) save.skins.push('default');
 // ---------------- PROFİL ----------------
-const LOOK_DEFAULT = { shirt: '#3b82f6', pants: '#1f2937', hair: '#4a2a1a', skin: '#f2c79b' };
+const LOOK_DEFAULT = { shirt: '#3b82f6', pants: '#1f2937', hair: '#4a4a3a', skin: '#f2c79b' };
 if (!save.profile || typeof save.profile !== 'object') save.profile = { name: 'Oyuncu' + (1000 + Math.random() * 9000 | 0), ...LOOK_DEFAULT };
 for (const k in LOOK_DEFAULT) if (!/^#[0-9a-f]{6}$/i.test(save.profile[k] || '')) save.profile[k] = LOOK_DEFAULT[k];
 save.stats = Object.assign({ matches: 0, wins: 0, losses: 0, kills: 0, deaths: 0, heads: 0, shots: 0, hits: 0, streak: 0, bestStreak: 0, earned: 0, time: 0, wk: {} }, save.stats || {});
@@ -87,12 +99,12 @@ function addXP(amount) {
 
 // ---------------- GÖRÜNÜMLER ----------------
 const SKINS = [
-  { id: 'default', name: 'STANDART', price: 0,   level: 1, body: 0x4a525e, grip: 0x3a2f25, accent: 0x38bdf8, glow: 0x0b4a6e },
+  { id: 'default', name: 'STANDART', price: 0,   level: 1, body: 0x2e3237, grip: 0x1e1f1d, accent: 0x4a4f55, glow: 0x000000 },
   { id: 'camo',    name: 'KAMUFLAJ', price: 150, level: 2, body: 0x5b6b3a, grip: 0x3f3a24, accent: 0x84a33a, glow: 0x1a2a05, camo: true },
   { id: 'crimson', name: 'KIZIL',    price: 200, level: 3, body: 0x7f1d1d, grip: 0x1c1917, accent: 0xef4444, glow: 0x7f1d1d },
   { id: 'arctic',  name: 'BUZ',      price: 250, level: 4, body: 0xdbe4ee, grip: 0x8796ab, accent: 0x67e8f9, glow: 0x0e7490 },
   { id: 'neon',    name: 'NEON',     price: 350, level: 5, body: 0x161625, grip: 0x161625, accent: 0xff2bd6, glow: 0xff2bd6, bodyGlow: 0x1b0b3a },
-  { id: 'gold',    name: 'ALTIN',    price: 600, level: 8, body: 0xd4a017, grip: 0x1c1917, accent: 0xfff1a8, glow: 0x8a6a00, metal: 0.55, bodyGlow: 0x3a2a00 },
+  { id: 'gold',    name: 'ALTIN',    price: 600, level: 8, body: 0xd4a017, grip: 0x1c1917, accent: 0xfff1a8, glow: 0x8a6a00, metal: 1.0, bodyGlow: 0x1a1200 },
 ];
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 if (!save.owned.includes('rifle')) save.owned.push('rifle');
@@ -110,41 +122,104 @@ document.querySelectorAll('.sensSlider').forEach(el => el.addEventListener('inpu
 setSens(sensMult);
 
 // ---------------- SAHNE ----------------
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMappingExposure = 1.0;
+TEX.setAnisotropy(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x8fb3d9);
 scene.fog = new THREE.Fog(0x8fb3d9, 45, 110);
 
-const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 300);
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 600);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xe6f0ff, 0x3b3a36, 1.1));
+scene.add(new THREE.HemisphereLight(0xe6f0ff, 0x3b3a36, 0.25));
 const sun = new THREE.DirectionalLight(0xfff1dd, 2.2);
 sun.position.set(18, 30, 12);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -35, right: 35, top: 35, bottom: -35, near: 1, far: 90 });
-sun.shadow.bias = -0.0005;
-scene.add(sun);
+Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, near: 1, far: 140 });
+sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.03;
+scene.add(sun); scene.add(sun.target);
 
-// Parlama (bloom): sadece Yüksek grafik kalitesinde
-let composer = null, bloomPass = null;
-function setupComposer() {
-  if (composer) return;
-  composer = new EffectComposer(renderer);
+// ---- Gerçekçi gökyüzü (atmosfer saçılması) + ondan gelen ortam ışığı/yansımalar ----
+Sky.SkyShader.uniforms.skyGain = { value: 1.0 };
+Sky.SkyShader.fragmentShader = Sky.SkyShader.fragmentShader
+  .replace('uniform vec3 up;', 'uniform vec3 up;\nuniform float skyGain;')
+  .replace('gl_FragColor = vec4( retColor, 1.0 );', 'gl_FragColor = vec4( retColor * skyGain, 1.0 );');
+const sky = new Sky(); sky.scale.setScalar(500); scene.add(sky);
+const envScene = new THREE.Scene();
+const envSky = new Sky(); envSky.scale.setScalar(50); envScene.add(envSky);
+const envGround = new THREE.Mesh(new THREE.CircleGeometry(40, 32), new THREE.MeshBasicMaterial({ color: 0x4a4640 }));
+envGround.rotation.x = -Math.PI / 2; envGround.position.y = -2; envScene.add(envGround);
+const pmrem = new THREE.PMREMGenerator(renderer);
+let envRT = null;
+function setSky(M) {
+  const S = M.atmo;
+  const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - S.elev), THREE.MathUtils.degToRad(S.azim));
+  for (const s of [sky, envSky]) {
+    const u = s.material.uniforms;
+    u.turbidity.value = S.turb; u.rayleigh.value = S.ray; u.mieCoefficient.value = S.mie; u.mieDirectionalG.value = 0.8;
+    u.sunPosition.value.copy(sunDir); u.skyGain.value = S.gain;
+  }
+  sun.position.copy(sunDir).multiplyScalar(60); sun.target.position.set(0, 0, 0);
+  envGround.material.color.setHex(S.ground);
+  if (envRT) envRT.dispose();
+  envRT = pmrem.fromScene(envScene, 0.04);
+  scene.environment = envRT.texture;
+  scene.environmentIntensity = S.env;
+}
+
+// ---- Görüntü işleme: parlama, renk düzenleme, vinyet, film greni ----
+const GradeShader = {
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, vignette: { value: 0.32 }, grain: { value: 0.035 }, sat: { value: 0.92 }, contrast: { value: 1.08 }, tint: { value: new THREE.Vector3(1.02, 1.0, 0.97) }, ca: { value: 0.0012 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: `
+    uniform sampler2D tDiffuse; uniform float time, vignette, grain, sat, contrast, ca; uniform vec3 tint; varying vec2 vUv;
+    float rnd(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)) + time) * 43758.5453); }
+    void main(){
+      vec2 d = vUv - 0.5;
+      vec3 c;
+      c.r = texture2D(tDiffuse, vUv + d * ca).r;
+      c.g = texture2D(tDiffuse, vUv).g;
+      c.b = texture2D(tDiffuse, vUv - d * ca).b;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat) * tint;
+      c = (c - 0.18) * contrast + 0.18;
+      c = max(c, 0.0);
+      c *= 1.0 - vignette * smoothstep(0.25, 0.85, length(d * vec2(1.25, 1.0)));
+      c *= 1.0 + (rnd(vUv * 731.0) - 0.5) * grain;
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+let composer = null, bloomPass = null, aoPass = null, gradePass = null, composerQ = null;
+function setupComposer(q) {
+  if (composer && composerQ === q) return;
+  if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); if (aoPass) aoPass.dispose(); composer = null; aoPass = null; }
+  composerQ = q;
+  if (q === 'potato') return;   // Patates: hiçbir görüntü efekti yok, doğrudan çizim
+  const rt = new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: q === 'low' ? 0 : 4 });
+  composer = new EffectComposer(renderer, rt);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.45, 0.5, 1.25);
+  if (q === 'ultra') {   // Yüksek Detay: duvar diplerinde ve köşelerde gölgelenme
+    aoPass = new GTAOPass(scene, camera, innerWidth, innerHeight);
+    aoPass.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.4, thickness: 1.5, scale: 1.0, samples: 16 });
+    aoPass.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 16 });
+    aoPass.blendIntensity = 0.9;
+    composer.addPass(aoPass);
+  } else aoPass = null;
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.22, 0.6, 1.6);
   composer.addPass(bloomPass);
+  gradePass = new ShaderPass(GradeShader);
+  composer.addPass(gradePass);
   composer.addPass(new OutputPass());
 }
 addEventListener('resize', () => {
@@ -244,15 +319,33 @@ function makeSandbagTex() {
     }
   });
 }
-const crateTex = makeCrateTex();
-const concreteTexCache = {};
-function concreteMat(hex, w, h, d) {
-  concreteTexCache[hex] = concreteTexCache[hex] || makeConcreteTex(hex);
-  const t = concreteTexCache[hex].clone(); t.needsUpdate = true;
-  t.repeat.set(Math.max(1, Math.round(Math.max(w, d) / 3)), Math.max(1, Math.round(h / 2.6)));
-  return new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 0.035, roughness: 0.9, metalness: 0 });
+// ---- Gerçekçi yüzeyler (tex.js) ----
+const PBR = {};
+const pbr = (key, make) => (PBR[key] ||= make());
+function surfMat(set, opts = {}) {
+  const m = new THREE.MeshStandardMaterial({ map: set.map, normalMap: set.normalMap, roughnessMap: set.ormMap, metalnessMap: set.ormMap, roughness: 1, metalness: 1, ...opts });
+  m.userData.cached = true; return m;
 }
-const sandTex = makeSandbagTex();
+// Kutuların dokusunu dünya ölçüsüne göre yerleştir (her yerde aynı büyüklükte, uzamadan)
+function worldUV(geo, ox, oy, oz, tu, tv) {
+  const P = geo.attributes.position, Nn = geo.attributes.normal, U = geo.attributes.uv;
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i) + ox, y = P.getY(i) + oy, z = P.getZ(i) + oz, nx = Math.abs(Nn.getX(i)), ny = Math.abs(Nn.getY(i));
+    if (ny > 0.5) U.setXY(i, x / tu, z / tu); else if (nx > 0.5) U.setXY(i, z / tu, y / tv); else U.setXY(i, x / tu, y / tv);
+  }
+  U.needsUpdate = true;
+}
+const crateSet = pbr('crate', TEX.crate);
+const crateTex = crateSet.map;
+const crateMat = surfMat(crateSet, { normalScale: new THREE.Vector2(1.2, 1.2) });
+const concreteTexCache = {};
+function concreteMat(hex) {
+  return concreteTexCache[hex] ||= surfMat(pbr('concrete', TEX.concrete), { color: new THREE.Color(hex).lerp(new THREE.Color(0xc4c2bc), 0.7), normalScale: new THREE.Vector2(1.1, 1.1) });
+}
+const sandMat = surfMat(pbr('burlap', TEX.burlap), { color: 0xe0d0aa, normalScale: new THREE.Vector2(1.4, 1.4) });
+const bagGeo = new RoundedBoxGeometry(0.62, 0.2, 0.36, 3, 0.085);
+const hitOnlyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+const metalBandMat = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.45, metalness: 0.9 });
 
 const solidMeshes = [];   // mermilerin çarpacağı şeyler
 const colliders = [];     // çarpışma kutuları {minX,maxX,minZ,maxZ,h}
@@ -264,27 +357,44 @@ const texCache = {};
 function addBlock(x, z, w, d, h, color, collide = true, kind = 'box') {
   let m;
   if (kind === 'barrel') {
-    m = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 16), new THREE.MeshStandardMaterial({ color, roughness: 0.6, metalness: 0.2 }));
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(w / 2 + 0.02, w / 2 + 0.02, 0.08, 16), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-    ring.position.y = h * 0.2; m.add(ring); const r2 = ring.clone(); r2.position.y = -h * 0.2; m.add(r2);
+    const bm = texCache['b' + color] ||= surfMat(pbr('barrel' + color, () => TEX.barrel(color)), { normalScale: new THREE.Vector2(1.2, 1.2) });
+    m = new THREE.Mesh(new THREE.CylinderGeometry(w / 2, w / 2, h, 32), bm);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(w / 2 + 0.005, 0.018, 8, 32), metalBandMat);
+    ring.rotation.x = Math.PI / 2; ring.position.y = h / 2 - 0.01; m.add(ring);
+    const r2 = ring.clone(); r2.position.y = -h / 2 + 0.01; m.add(r2);
+  } else if (kind === 'sand') {
+    // Gerçek kum torbası yığını: isabet için görünmez kutu, görüntü için üst üste torbalar
+    m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), hitOnlyMat);
+    const along = w >= d, L = Math.max(w, d), T = Math.min(w, d);
+    const rows = Math.max(1, Math.round(h / 0.19)), depth = Math.max(1, Math.round(T / 0.4)), per = Math.ceil(L / 0.6) + 1;
+    const inst = new THREE.InstancedMesh(bagGeo, sandMat, rows * depth * per);
+    const q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), mtx = new THREE.Matrix4();
+    let n = 0;
+    for (let r = 0; r < rows; r++) for (let k = 0; k < depth; k++) for (let j = 0; j < per; j++) {
+      let a = -L / 2 + 0.3 + j * 0.6 - (r % 2) * 0.3;
+      if (a < -L / 2 + 0.25 || a > L / 2 - 0.25) { a = Math.max(-L / 2 + 0.3, Math.min(L / 2 - 0.3, a)); }
+      const b = -T / 2 + (k + 0.5) * T / depth;
+      const yy = -h / 2 + 0.095 + r * (h - 0.1) / rows;
+      pos.set(along ? a : b + rnd(-0.02, 0.02), yy, along ? b + rnd(-0.02, 0.02) : a);
+      e.set(rnd(-0.05, 0.05), (along ? 0 : Math.PI / 2) + rnd(-0.08, 0.08), rnd(-0.04, 0.04)); q.setFromEuler(e);
+      sc.set(rnd(0.95, 1.05), rnd(0.9, 1.1), rnd(0.95, 1.08));
+      inst.setMatrixAt(n++, mtx.compose(pos, q, sc));
+      const tone = rnd(0.85, 1.05); inst.setColorAt?.(n - 1, new THREE.Color(tone, tone * rnd(0.97, 1.0), tone * rnd(0.93, 1.0)));
+    }
+    inst.count = n; inst.castShadow = inst.receiveShadow = true; m.visible = false; m.userData.extra = inst;
   } else {
     const geo = new THREE.BoxGeometry(w, h, d);
     let mat;
     if (kind === 'container') {
-      const key = 'c' + color;
-      texCache[key] = texCache[key] || makeContainerTex('#' + color.toString(16).padStart(6, '0'));
-      const t = texCache[key].clone(); t.needsUpdate = true; t.repeat.set(Math.max(w, d) / 3, 1);
-      mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, metalness: 0.15 });
-    } else if (kind === 'sand') {
-      const t = sandTex.clone(); t.needsUpdate = true; t.repeat.set(Math.max(1, Math.max(w, d) / 2), 1);
-      mat = new THREE.MeshStandardMaterial({ map: t, bumpMap: t, bumpScale: 0.06, roughness: 1 });
+      worldUV(geo, x, h / 2, z, 2.4, 2.6);
+      mat = texCache['c' + color] ||= surfMat(pbr('cont' + color, () => TEX.container(color)), { normalScale: new THREE.Vector2(1.5, 1.5) });
     } else if (color === CRATE) {
-      mat = new THREE.MeshStandardMaterial({ map: crateTex, bumpMap: crateTex, bumpScale: 0.05, roughness: 0.82 });
-    } else mat = concreteMat(color, w, h, d);
+      mat = crateMat;
+    } else { worldUV(geo, x, h / 2, z, 2.5, 2.5); mat = concreteMat(color); }
     m = new THREE.Mesh(geo, mat);
-    if (kind !== 'sand' && color !== CRATE) m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat));
   }
-  m.position.set(x, h / 2, z); m.castShadow = m.receiveShadow = true;
+  m.position.set(x, h / 2, z); m.castShadow = m.receiveShadow = kind !== 'sand';
+  if (m.userData.extra) { m.userData.extra.position.set(x, h / 2, z); mapGroup.add(m.userData.extra); }
   mapGroup.add(m); solidMeshes.push(m);
   if (collide) colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, h });
   return m;
@@ -295,6 +405,7 @@ const MAPS = [
   {
     name: 'BETON ARENA',
     sky: 0x9cbfe3, hemi: [0xd8e8ff, 0x4a4036, 0.85], sun: [0xffe0b5, 2.9, 26, 19, 14], fog: [38, 105],
+    atmo: { elev: 38, azim: 62, turb: 2.2, ray: 1.0, mie: 0.004, gain: 0.32, sunCol: 0xfff0dc, sunI: 3.4, env: 0.85, ground: 0x5a564e, fog: 0xbfcbd6, fogNear: 45, fogFar: 260, exposure: 0.95, floor: 'concrete' },
     floor: ['#5b6472', [80, 86, 96], 'rgba(20,25,35,.55)'], wall: 0x55607a,
     packs: [[11, 0], [-11, 0]],
     blocks: [
@@ -315,6 +426,7 @@ const MAPS = [
   {
     name: 'LİMAN',
     sky: 0xf0a868, hemi: [0xffd2a6, 0x2a2238, 0.8], sun: [0xffa860, 3.0, -26, 12, -10], fog: [30, 95],
+    atmo: { elev: 16, azim: -111, turb: 5, ray: 2.0, mie: 0.005, gain: 0.42, sunCol: 0xffb37a, sunI: 3.8, env: 1.6, ground: 0x6a5a4a, fog: 0xd9ab8c, fogNear: 30, fogFar: 200, exposure: 1.2, floor: 'asphalt' },
     floor: ['#7a746a', [110, 100, 88], 'rgba(40,32,24,.5)'], wall: 0x7a6a58,
     packs: [[11, 0], [-11, 0]],
     // [x, z, en, derinlik, yükseklik, renk, tür] — her biri haritanın karşı tarafına da aynalanır
@@ -340,15 +452,18 @@ function loadMap(i) {
   const M = MAPS[i];
   for (const c of [...mapGroup.children]) {
     mapGroup.remove(c);
-    c.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== edgeMat) { if (o.material.map && o.material.map !== crateTex) o.material.map.dispose(); o.material.dispose(); } });
+    c.traverse(o => { if (o.geometry && o.geometry !== bagGeo) o.geometry.dispose(); if (o.material && !o.material.userData.cached && o.material !== hitOnlyMat && o.material !== metalBandMat) o.material.dispose(); });
   }
   solidMeshes.length = 0; colliders.length = 0;
-  scene.background = new THREE.Color(M.sky); scene.fog.color.setHex(M.sky);
-  if (M.fog) { scene.fog.near = M.fog[0]; scene.fog.far = settings.quality === 'low' ? Math.min(80, M.fog[1]) : M.fog[1]; }
-  if (hemi) { hemi.color.setHex(M.hemi[0]); hemi.groundColor.setHex(M.hemi[1]); hemi.intensity = M.hemi[2]; }
-  sun.color.setHex(M.sun[0]); sun.intensity = M.sun[1]; sun.position.set(M.sun[2], M.sun[3], M.sun[4]);
+  const A = M.atmo;
+  scene.background = null; scene.fog.color.setHex(A.fog); scene.fog.near = A.fogNear; scene.fog.far = A.fogFar;
+  if (hemi) { hemi.color.setHex(M.hemi[0]); hemi.groundColor.setHex(M.hemi[1]); hemi.intensity = M.hemi[2] * 0.25; }
+  sun.color.setHex(A.sunCol); sun.intensity = A.sunI;
+  renderer.toneMappingExposure = A.exposure;
+  setSky(M);
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, ARENA * 2), new THREE.MeshStandardMaterial({ map: makeFloorTexture(...M.floor), roughness: 0.9 }));
+  const fset = pbr('floor_' + A.floor, () => { const f = TEX.floor(A.floor); for (const t of [f.map, f.normalMap, f.ormMap]) t.repeat.set(ARENA * 2 / 8, ARENA * 2 / 8); return f; });
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ARENA * 2, ARENA * 2), surfMat(fset, { normalScale: new THREE.Vector2(1, 1) }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
   mapGroup.add(floor); solidMeshes.push(floor);
 
@@ -363,7 +478,7 @@ function loadMap(i) {
   if (M.center) for (const [x, z, w, d, h, c, k] of M.center) addBlock(x, z, w, d, h, c, true, k);
 
   for (const [z, col] of [[24, 0x38bdf8], [-24, 0xf87171]]) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.5, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6 }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.25, 1.45, 48), new THREE.MeshStandardMaterial({ color: col, roughness: 0.75, transparent: true, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }));
     ring.rotation.x = -Math.PI / 2; ring.position.set(0, 0.02, z); mapGroup.add(ring);
   }
   buildPacks(M.packs || []);
@@ -441,17 +556,16 @@ function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringif
 function applyVolume() { if (masterGain) masterGain.gain.value = (settings.volume / 100) ** 1.5; }
 function applyGraphics() {
   const q = settings.quality;
-  renderer.setPixelRatio(q === 'low' ? 0.7 : q === 'medium' ? 1 : Math.min(devicePixelRatio, 2));
+  renderer.setPixelRatio({ potato: 0.6, low: 0.75, medium: 1, high: Math.min(devicePixelRatio, 1.5), ultra: Math.min(devicePixelRatio, 2) }[q] || 1);
   renderer.setSize(innerWidth, innerHeight);
-  const shadows = q !== 'low', size = q === 'high' ? 2048 : 1024;
+  const shadows = q !== 'potato', size = q === 'low' ? 1024 : q === 'ultra' ? 4096 : 2048;
   if (renderer.shadowMap.enabled !== shadows || sun.shadow.mapSize.x !== size) {
     renderer.shadowMap.enabled = shadows;
     sun.shadow.mapSize.set(size, size);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
     scene.traverse(o => { if (o.material) [].concat(o.material).forEach(m => m.needsUpdate = true); });
   }
-  scene.fog.far = q === 'low' ? 80 : 105;
-  if (q === 'high') { setupComposer(); composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
+  setupComposer(q); if (composer) { composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(innerWidth, innerHeight); }
 }
 function applySettings() {
   applyVolume(); applyGraphics();
@@ -655,8 +769,9 @@ function beep(freq, len = 0.06, vol = 0.15, type = 'square') {
 }
 
 // ---------------- SİLAH MODELLERİ ----------------
-const gunMat = new THREE.MeshStandardMaterial({ color: 0x4a525e, roughness: 0.5, metalness: 0.25 });
-const gunMat2 = new THREE.MeshStandardMaterial({ color: 0x3a2f25, roughness: 0.8 });
+const gunFinishSet = TEX.gunFinish(), polySet = TEX.polymer();
+const gunMat = new THREE.MeshStandardMaterial({ color: 0x4a525e, roughness: 1, metalness: 0.7, roughnessMap: gunFinishSet.ormMap, metalnessMap: gunFinishSet.ormMap, normalMap: gunFinishSet.normalMap, normalScale: new THREE.Vector2(0.4, 0.4) });
+const gunMat2 = new THREE.MeshStandardMaterial({ color: 0x3a2f25, roughness: 1, roughnessMap: polySet.ormMap, normalMap: polySet.normalMap, normalScale: new THREE.Vector2(0.6, 0.6) });
 const accentMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0b4a6e, roughness: 0.4 });
 let camoTex = null;
 function makeCamo() {
@@ -669,18 +784,99 @@ function makeCamo() {
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
+// ---- Silaha özel görünümler: her biri sadece bir silah için alınır ----
+const WSKINS = [
+  { id: 'digital', name: 'DİJİTAL', price: 600,  level: 2, color: '#7dd3fc', desc: 'Piksel piksel şehir kamuflajı' },
+  { id: 'carbon',  name: 'KARBON',  price: 800,  level: 3, color: '#f87171', desc: 'Parlak karbon fiber örgü' },
+  { id: 'flame',   name: 'ALEV',    price: 1100, level: 5, color: '#fb923c', desc: 'Namludan yükselen parlayan alevler' },
+  { id: 'diamond', name: 'ELMAS',   price: 1500, level: 8, color: '#a5f3fc', desc: 'Işıkta parıldayan buz mavisi elmas' },
+];
+const wsTex = {};
+function getWsTex(id) {
+  if (wsTex[id]) return wsTex[id];
+  let map, emis = null;
+  if (id === 'digital') map = canvasTex(128, 128, (g, W, H) => {
+    const cols = ['#5d6b7a', '#3b4654', '#8a98a8', '#232a33'];
+    g.fillStyle = cols[0]; g.fillRect(0, 0, W, H);
+    for (let i = 0; i < 260; i++) { g.fillStyle = cols[1 + (Math.random() * 3 | 0)]; const s = 8 * (1 + (Math.random() * 2 | 0)); g.fillRect((Math.random() * 16 | 0) * 8, (Math.random() * 16 | 0) * 8, s, 8); }
+  });
+  else if (id === 'carbon') map = canvasTex(64, 64, (g, W, H) => {
+    g.fillStyle = '#0d0e10'; g.fillRect(0, 0, W, H);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const gr = ((x + y) & 1) ? g.createLinearGradient(x * 8, 0, x * 8 + 8, 0) : g.createLinearGradient(0, y * 8, 0, y * 8 + 8);
+      gr.addColorStop(0, '#1b1d21'); gr.addColorStop(0.5, '#3a3e45'); gr.addColorStop(1, '#16181b');
+      g.fillStyle = gr; g.fillRect(x * 8 + 0.5, y * 8 + 0.5, 7, 7);
+    }
+  });
+  else if (id === 'flame') {
+    const drawFlames = (g, W, H, glow) => {
+      g.fillStyle = glow ? '#000' : '#141414'; g.fillRect(0, 0, W, H);
+      for (let i = 0; i < 14; i++) {
+        const y = H * (i + 0.5) / 14, len = W * (0.45 + Math.random() * 0.5);
+        const gr = g.createLinearGradient(W, 0, W - len, 0);
+        gr.addColorStop(0, glow ? '#ffd27a' : '#ffe08a'); gr.addColorStop(0.35, glow ? '#ff7a1a' : '#ff8a1e'); gr.addColorStop(0.8, glow ? '#a01800' : '#b3200a'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = gr; g.beginPath(); g.moveTo(W, y - 6);
+        for (let k = 0; k <= 10; k++) { const t = k / 10; g.lineTo(W - len * t, y + Math.sin(t * 9 + i) * 5 * t - 5 * (1 - t)); }
+        for (let k = 10; k >= 0; k--) { const t = k / 10; g.lineTo(W - len * t, y + Math.sin(t * 9 + i) * 5 * t + 5 * (1 - t)); }
+        g.fill();
+      }
+    };
+    map = canvasTex(256, 128, (g, W, H) => drawFlames(g, W, H, false), false);
+    emis = canvasTex(256, 128, (g, W, H) => drawFlames(g, W, H, true), false);
+  } else if (id === 'diamond') map = canvasTex(128, 128, (g, W, H) => {
+    g.fillStyle = '#bfefff'; g.fillRect(0, 0, W, H);
+    const pts = Array.from({ length: 22 }, () => [Math.random() * W, Math.random() * H]);
+    const img = g.getImageData(0, 0, W, H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let best = 1e9, id2 = 0; for (let k = 0; k < pts.length; k++) { for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) { const d = (x - pts[k][0] - ox) ** 2 + (y - pts[k][1] - oy) ** 2; if (d < best) { best = d; id2 = k; } } }
+      const v = 0.72 + ((id2 * 37) % 11) / 40, i = (y * W + x) * 4;
+      img.data[i] = 150 * v + 60; img.data[i + 1] = 225 * v + 25; img.data[i + 2] = 255; img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+  for (const t of [map, emis]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(id === 'flame' ? 1 : 2, id === 'flame' ? 1 : 2); }
+  return (wsTex[id] = { map, emis });
+}
+function resetGunMats() {
+  gunMat.map = null; gunMat.emissiveMap = null; gunMat.emissiveIntensity = 1;
+  gunMat.roughnessMap = gunFinishSet.ormMap; gunMat.metalnessMap = gunFinishSet.ormMap; gunMat.normalMap = gunFinishSet.normalMap;
+}
+function applyWSkin(id) {
+  const T = getWsTex(id);
+  resetGunMats();
+  gunMat.map = T.map; gunMat.color.setHex(0xffffff); gunMat.emissive.setHex(0x000000);
+  if (id === 'digital') { gunMat.metalness = 0.1; gunMat.roughness = 1.2; gunMat2.color.setHex(0x2a3038); accentMat.color.setHex(0x7dd3fc); accentMat.emissive.setHex(0x0b3a55); }
+  if (id === 'carbon') { gunMat.metalness = 0.25; gunMat.roughnessMap = null; gunMat.roughness = 0.28; gunMat2.color.setHex(0x111214); accentMat.color.setHex(0xef4444); accentMat.emissive.setHex(0x5a0b0b); }
+  if (id === 'flame') { gunMat.metalness = 0.4; gunMat.roughness = 0.9; gunMat.emissiveMap = T.emis; gunMat.emissive.setHex(0xffffff); gunMat.emissiveIntensity = 0.9; gunMat2.color.setHex(0x1a1210); accentMat.color.setHex(0xff8a1e); accentMat.emissive.setHex(0xff5a00); }
+  if (id === 'diamond') { gunMat.metalness = 1.0; gunMat.roughnessMap = null; gunMat.roughness = 0.12; gunMat.emissive.setHex(0x0a2a3a); gunMat2.color.setHex(0x9fd8ea); accentMat.color.setHex(0xe0fbff); accentMat.emissive.setHex(0x5fd6ff); }
+  accentMat.emissiveIntensity = 1;
+  gunMat.needsUpdate = true;
+}
+// Elimdeki silahın görünümü: o silaha özel görünüm takılıysa o, yoksa genel görünüm
+function applyGunLook(w) {
+  const ws = save.wskin && save.wskin[w];
+  if (ws && WSKINS.some(x => x.id === ws)) applyWSkin(ws); else applySkin(save.skin);
+}
 function applySkin(id) {
   const sk = SKINS.find(x => x.id === id) || SKINS[0];
   if (sk.camo && !camoTex) camoTex = makeCamo();
+  resetGunMats();
   gunMat.color.setHex(sk.camo ? 0xffffff : sk.body); gunMat.map = sk.camo ? camoTex : null;
-  gunMat.metalness = sk.metal ?? 0.25; gunMat.roughness = sk.metal ? 0.3 : 0.5;
+  gunMat.metalness = sk.camo ? 0.1 : (sk.metal ?? 0.7); gunMat.roughness = sk.metal ? 0.55 : sk.camo ? 1.3 : 1;
   gunMat.emissive.setHex(sk.bodyGlow || 0x000000); gunMat.needsUpdate = true;
   gunMat2.color.setHex(sk.grip);
   accentMat.color.setHex(sk.accent); accentMat.emissive.setHex(sk.glow);
   accentMat.emissiveIntensity = sk.id === 'neon' ? 1.6 : 1;
 }
-function box(w, h, d, mat, x, y, z) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); return m; }
-function cyl(r, l, mat, x, y, z) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 12), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); return m; }
+// Silah parçaları: kenarları hafif yuvarlatılmış (gerçek silahlar gibi), aynı ölçüler önbellekten
+const _rbCache = {};
+function box(w, h, d, mat, x, y, z) {
+  const key = w + ',' + h + ',' + d;
+  const r = Math.min(w, h, d) * 0.22;
+  const geo = _rbCache[key] ||= (r > 0.002 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d));
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); return m;
+}
+function cyl(r, l, mat, x, y, z) { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 20), mat); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); return m; }
 
 function makeRifle() {
   const g = new THREE.Group();
@@ -810,6 +1006,31 @@ function makeDMR() {
 const viewModels = { rifle: makeRifle(), pistol: makePistol(), shotgun: makeShotgun(), sniper: makeSniper(), smg: makeSMG(), double: makeDouble(), lmg: makeLMG(), burst: makeBurst(), revolver: makeRevolver(), dmr: makeDMR() };
 const HIP = new THREE.Vector3(0.15, -0.13, -0.3), ADS = new THREE.Vector3(0, -0.075, -0.26);
 for (const k in viewModels) { viewModels[k].scale.setScalar(0.45 * (viewModels[k].userData.scaleMul || 1)); viewModels[k].position.copy(HIP); camera.add(viewModels[k]); }
+// Birinci şahıs kollar: eldivenli eller silahı tutar, kollar kamuflaj (profil gömlek rengi)
+const vmSleeveMat = new THREE.MeshStandardMaterial({ roughness: 1 });
+const vmGloveMat = new THREE.MeshStandardMaterial({ color: 0x23231f, roughness: 0.75 });
+function addVmArms(k) {
+  const G = GRIPS[k]; if (!G) return;
+  const vm = viewModels[k];
+  const limb = (hand, elbowOff, left) => {
+    const H = new THREE.Vector3().fromArray(hand), E = H.clone().add(new THREE.Vector3(...elbowOff));
+    const dir = E.clone().sub(H), len = dir.length(); dir.normalize();
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    const glove = new THREE.Mesh(new RoundedBoxGeometry(0.085, 0.1, 0.11, 3, 0.025), vmGloveMat);
+    glove.position.copy(H).add(new THREE.Vector3(left ? -0.012 : 0.012, 0, 0)); glove.quaternion.copy(q);
+    const cuffLen = 0.06, sleeveStart = 0.1;
+    const fore = new THREE.Mesh(capsuleGeo(0.036, 0.05, 6, 12), vmGloveMat);
+    fore.position.copy(H).addScaledVector(dir, 0.075); fore.quaternion.copy(q);
+    const sleeve = new THREE.Mesh(capsuleGeo(0.044, len - sleeveStart, 6, 14), vmSleeveMat);
+    sleeve.position.copy(H).addScaledVector(dir, sleeveStart + (len - sleeveStart) / 2); sleeve.quaternion.copy(q);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, cuffLen, 14), vmSleeveMat);
+    cuff.position.copy(H).addScaledVector(dir, sleeveStart); cuff.quaternion.copy(q);
+    for (const m of [glove, fore, sleeve, cuff]) vm.add(m);
+  };
+  limb(G[0], [0.1, -0.2, 0.24], false);
+  limb(G[1], [-0.16, -0.19, 0.2], true);
+}
+function applyVmLook() { vmSleeveMat.color.set(save.profile.shirt).lerp(new THREE.Color(0x6a6c58), 0.2); }
 
 // Namlu alevi: yıldız şeklinde, çapraz iki düzlem, her atışta farklı açı ve boy
 const flashTex = (() => {
@@ -866,7 +1087,7 @@ const decals = [];
 const DECAL_LIFE = 12;
 function bulletHole(hit) {
   if (!hit.face) return;
-  const max = settings.quality === 'low' ? 15 : 50;
+  const max = settings.quality === 'potato' ? 8 : settings.quality === 'low' ? 15 : 50;
   const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
   const m = new THREE.Mesh(holeGeo, holeMat.clone());
   m.position.copy(hit.point).addScaledVector(n, 0.012);
@@ -896,7 +1117,7 @@ function impactFx(hit, onBody) {
     return;
   }
   bulletHole(hit);
-  const nSpark = q === 'low' ? 2 : q === 'medium' ? 4 : 6;
+  const nSpark = q === 'potato' ? 1 : q === 'low' ? 2 : q === 'medium' ? 4 : 6;
   for (let i = 0; i < nSpark; i++) {
     const m = new THREE.Mesh(sparkGeo, sparkMat);
     m.position.copy(hit.point);
@@ -904,7 +1125,7 @@ function impactFx(hit, onBody) {
     m.lookAt(m.position.clone().add(v)); scene.add(m);
     particles.push({ o: m, v, life: rnd(0.15, 0.35), max: 0.35, g: 12 });
   }
-  if (q !== 'low') {
+  if (q !== 'low' && q !== 'potato') {
     const col = hit.object.material && hit.object.material.map === crateTex ? 0xb08a5a : 0xb9b4aa;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: col, transparent: true, opacity: 0.55, depthWrite: false }));
     sp.position.copy(hit.point).addScaledVector(n, 0.08); sp.scale.setScalar(0.2); scene.add(sp);
@@ -945,79 +1166,126 @@ const pantsMat = new THREE.MeshStandardMaterial({ color: 0x2a2d35, roughness: 0.
 const skinMat = new THREE.MeshStandardMaterial({ color: 0xe0b08a, roughness: 0.8 });
 const visorMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff2a2a, emissiveIntensity: 0.6 });
 const bootMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.8 });
-// İskelet: botGroup (konum + yön) → rig (düşme) → body (zıplama/sallanma) → kalçalar/üst gövde
+// ---- Gerçekçi asker (insan oranları, ~1.82 m) ----
+// Malzemeler: ceket/pantolon kamuflaj kumaş (profil rengiyle boyanır), teçhizat cordura, deri bot, eldiven
+const camoSet = TEX.camoCloth(), corduraSet = TEX.cordura();
+for (const [m, set, ns] of [[redMat, camoSet, 0.8], [pantsMat, camoSet, 0.8]]) Object.assign(m, { map: set.map, normalMap: set.normalMap, roughnessMap: set.ormMap, roughness: 1, normalScale: new THREE.Vector2(ns, ns) });
+const gearMat = new THREE.MeshStandardMaterial({ color: 0x4a4a3a, map: corduraSet.map, normalMap: corduraSet.normalMap, roughnessMap: corduraSet.ormMap, roughness: 1, normalScale: new THREE.Vector2(0.7, 0.7) });
+const hairMat = gearMat;                         // profildeki 3. renk artık teçhizat (kask + yelek)
+const gloveMat = new THREE.MeshStandardMaterial({ color: 0x23231f, roughness: 0.75 });
+const maskMat = new THREE.MeshStandardMaterial({ color: 0x3c3d33, map: camoSet.map, roughness: 0.95 });
+bootMat.color.setHex(0x2a221c); bootMat.roughness = 0.62;
+Object.assign(skinMat, { roughness: 0.55 });
+visorMat.color.setHex(0x0a0c10); Object.assign(visorMat, { roughness: 0.06, metalness: 0.4, emissiveIntensity: 0.12 });
+darkMat.color.setHex(0x1d1e1c); darkMat.roughness = 0.7;
 const rig = new THREE.Group(); botGroup.add(rig);
 const body = new THREE.Group(); rig.add(body);
-// Roblox tarzı kısa ve tıknaz vücut (R6 oranları): bacak 2 birim, gövde 2x2, kafa ~1.4
+function mesh(geo, mat, x = 0, y = 0, z = 0, part) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (part) m.userData.part = part; return m; }
+const capsule = (r, len) => capsuleGeo(r, len, 6, 14);
+const rbox = (w, h, d, r = 0.02) => new RoundedBoxGeometry(w, h, d, 3, r);
+const HIP_Y = 0.93;
 function makeLeg(x) {
-  const hip = new THREE.Group(); hip.position.set(x, 0.56, 0);
-  const thigh = box(0.27, 0.29, 0.27, pantsMat, 0, -0.14, 0);
-  const knee = new THREE.Group(); knee.position.y = -0.28;
-  const shin = box(0.27, 0.24, 0.27, pantsMat, 0, -0.12, 0);
-  const boot = box(0.28, 0.06, 0.31, bootMat, 0, -0.25, -0.015);
-  knee.add(shin, boot); hip.add(thigh, knee); body.add(hip);
-  thigh.userData.part = shin.userData.part = 'leg';
+  const hip = new THREE.Group(); hip.position.set(x, HIP_Y, 0);
+  const thigh = mesh(capsule(0.085, 0.3), pantsMat, 0, -0.22, 0, 'leg');
+  const knee = new THREE.Group(); knee.position.y = -0.45;
+  const pad = mesh(rbox(0.1, 0.12, 0.05, 0.02), gearMat, 0, 0, -0.07, 'leg');
+  const shin = mesh(capsule(0.066, 0.27), pantsMat, 0, -0.2, 0, 'leg');
+  const boot = mesh(rbox(0.12, 0.14, 0.28, 0.04), bootMat, 0, -0.42, -0.04, 'leg');
+  const sole = mesh(new THREE.BoxGeometry(0.122, 0.025, 0.285), darkMat, 0, -0.48, -0.04);
+  knee.add(shin, pad, boot, sole); hip.add(thigh, knee); body.add(hip);
   return { hip, knee, thigh, shin, boot };
 }
-const LL = makeLeg(-0.14), LR = makeLeg(0.14);
-const upper = new THREE.Group(); upper.position.y = 0.56; body.add(upper);   // bel ekseni
-const torso = box(0.56, 0.56, 0.3, redMat, 0, 0.28, 0);
-const vest = box(0.565, 0.06, 0.31, darkMat, 0, 0.03, 0);          // kemer
+const LL = makeLeg(-0.105), LR = makeLeg(0.105);
+const upper = new THREE.Group(); upper.position.y = HIP_Y; body.add(upper);   // bel ekseni
+const pelvis = mesh(capsule(0.15, 0.06), pantsMat, 0, 0.02, 0, 'body'); pelvis.scale.set(1.08, 1, 0.75);
+const torso = mesh(capsule(0.155, 0.26), redMat, 0, 0.3, 0, 'body'); torso.scale.set(1.2, 1, 0.74);
+const vest = mesh(rbox(0.37, 0.34, 0.27, 0.045), gearMat, 0, 0.3, 0, 'body');
+const belt = mesh(new THREE.CylinderGeometry(0.168, 0.168, 0.05, 20), darkMat, 0, 0.08, 0, 'body'); belt.scale.set(1.05, 1, 0.76);
+const buckle = mesh(new THREE.BoxGeometry(0.05, 0.035, 0.01), metalBandMat, 0, 0.08, -0.13);
+const pouches = new THREE.Group();
+for (const px of [-0.1, 0, 0.1]) pouches.add(mesh(rbox(0.09, 0.12, 0.05, 0.015), gearMat, px, 0.21, -0.16, 'body'));
+pouches.add(mesh(rbox(0.16, 0.07, 0.045, 0.015), gearMat, 0, 0.38, -0.155, 'body'));
+pouches.add(mesh(rbox(0.07, 0.1, 0.05, 0.015), gearMat, -0.15, 0.1, -0.08, 'body'));   // bel çantası
+pouches.add(mesh(rbox(0.26, 0.3, 0.07, 0.03), gearMat, 0, 0.3, 0.165, 'body'));     // sırt çantası
+const antenna = mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.32, 5), darkMat, 0.09, 0.6, 0.18); antenna.rotation.x = 0.15; pouches.add(antenna);
+for (const sx of [-1, 1]) pouches.add(mesh(rbox(0.07, 0.03, 0.27, 0.012), gearMat, sx * 0.12, 0.49, 0, 'body'));   // omuz askıları
+const shoulders = [-1, 1].map(sx => mesh(new THREE.SphereGeometry(0.075, 14, 10), redMat, sx * 0.195, 0.49, 0, 'body'));
 const neck = new THREE.Group(); neck.position.y = 0.56;
-// Roblox kafası: kenarları yuvarlatılmış silindir, önünde gülen yüz
-const faceCanvas = document.createElement('canvas'); faceCanvas.width = 512; faceCanvas.height = 256;
-let faceTex = null;
-function drawFace(skin) {
-  const g = faceCanvas.getContext('2d');
-  g.fillStyle = skin; g.fillRect(0, 0, 512, 256);
-  g.fillStyle = '#1a1a1a';
-  for (const x of [226, 286]) { g.beginPath(); g.ellipse(x, 112, 9, 15, 0, 0, 7); g.fill(); }
-  g.strokeStyle = '#1a1a1a'; g.lineWidth = 7; g.lineCap = 'round';
-  g.beginPath(); g.arc(256, 140, 34, 0.18 * Math.PI, 0.82 * Math.PI); g.stroke();
-  if (faceTex) faceTex.needsUpdate = true;
-}
-drawFace('#f2c79b');
-faceTex = new THREE.CanvasTexture(faceCanvas); faceTex.colorSpace = THREE.SRGBColorSpace;
-const headProfile = [[0, -0.165], [0.15, -0.165], [0.175, -0.15], [0.185, -0.12], [0.185, 0.12], [0.175, 0.15], [0.15, 0.165], [0, 0.165]].map(([x, y]) => new THREE.Vector2(x, y));
-const headGeo = new THREE.LatheGeometry(headProfile, 28);
-const head = new THREE.Mesh(headGeo, new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.7 }));
-head.position.set(0, 0.175, 0);   // dokunun ortası (yüz) zaten öne (-z) bakar
-// Saç: blok blok, hafif dağınık
-const hairMat = new THREE.MeshStandardMaterial({ color: 0x4a2a1a, roughness: 0.9 });
-const hair = new THREE.Group();
-hair.add(box(0.39, 0.09, 0.39, hairMat, 0, 0.165, 0));
-for (const [x, z, h] of [[-0.12, 0.08, 0.1], [0.08, 0.1, 0.13], [-0.02, -0.06, 0.12], [0.13, -0.08, 0.09], [-0.13, -0.1, 0.08]]) hair.add(box(0.13, h, 0.13, hairMat, x, 0.2 + h / 2, z));
-hair.add(box(0.39, 0.14, 0.06, hairMat, 0, 0.1, 0.17));    // arka saç
-head.add(hair);
-neck.add(head);
-// Kollar omuzdan döner, silahı tutar
+const neckM = mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.1, 12), skinMat, 0, 0.03, 0, 'head');
+// Kafa: deri, alt yüz maskesi, gözlük, kask, kulaklık
+const head = mesh(new THREE.SphereGeometry(0.105, 24, 18), skinMat, 0, 0.15, 0, 'head'); head.scale.set(0.92, 1.08, 1.0);
+const headParts = new THREE.Group(); headParts.position.y = 0.15; neck.add(headParts);
+const nose = mesh(new THREE.ConeGeometry(0.018, 0.045, 8), skinMat, 0, -0.005, -0.1, 'head'); nose.rotation.x = -Math.PI / 2 + 0.25;
+const mask = mesh(new THREE.SphereGeometry(0.111, 22, 14, 0, Math.PI * 2, Math.PI * 0.53, Math.PI * 0.47), maskMat, 0, 0.0, -0.002, 'head'); mask.scale.set(0.95, 1.1, 1.03);
+const gogStrap = mesh(new THREE.CylinderGeometry(0.111, 0.111, 0.022, 24, 1, true), darkMat, 0, 0.03, 0, 'head'); gogStrap.scale.set(0.93, 1, 1.0);
+const gogLens = mesh(new THREE.CylinderGeometry(0.116, 0.116, 0.042, 24, 1, true, Math.PI * 0.7, Math.PI * 0.6), visorMat, 0, 0.03, 0, 'head'); gogLens.scale.set(0.93, 1, 1.0);
+const gogFrame = mesh(new THREE.CylinderGeometry(0.118, 0.118, 0.05, 24, 1, true, Math.PI * 0.68, Math.PI * 0.64), darkMat, 0, 0.03, 0.002); gogFrame.scale.set(0.93, 1, 1.0); gogFrame.material = darkMat;
+const helmet = mesh(new THREE.SphereGeometry(0.131, 26, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), gearMat, 0, 0.035, 0.008, 'head'); helmet.scale.set(1.0, 0.98, 1.08);
+const rim = mesh(new THREE.CylinderGeometry(0.133, 0.137, 0.03, 26, 1, true), gearMat, 0, 0.03, 0.008, 'head'); rim.scale.set(1.0, 1, 1.08);
+const nvg = mesh(rbox(0.05, 0.035, 0.025, 0.008), darkMat, 0, 0.1, -0.13, 'head');
+const cups = [-1, 1].map(sx => { const c = mesh(new THREE.CylinderGeometry(0.042, 0.042, 0.035, 14), darkMat, sx * 0.105, -0.005, 0.005, 'head'); c.rotation.z = Math.PI / 2; return c; });
+headParts.add(nose, mask, gogStrap, gogFrame, gogLens, helmet, rim, nvg, ...cups);
+neck.add(neckM, head);
+// Kollar: omuz → dirsek → eldiven. Eller her karede silaha kilitlenir (basit IK)
 function makeArm(x) {
-  const sh = new THREE.Group(); sh.position.set(x, 0.5, 0);
-  const arm = box(0.27, 0.5, 0.27, redMat, 0, -0.22, 0);
-  const hand = box(0.2, 0.08, 0.2, skinMat, 0, -0.5, 0);
-  sh.add(arm, hand); upper.add(sh); arm.userData.part = 'body';
-  return { sh, arm };
+  const sh = new THREE.Group(); sh.position.set(x, 0.49, 0);
+  const arm = mesh(capsule(0.058, 0.18), redMat, 0, -0.145, 0, 'body');
+  const el = new THREE.Group(); el.position.y = -0.29;
+  const fore = mesh(capsule(0.05, 0.17), redMat, 0, -0.13, 0, 'body');
+  const pad = mesh(rbox(0.07, 0.07, 0.04, 0.015), gearMat, 0, 0, 0.055);
+  const glove = mesh(rbox(0.08, 0.1, 0.05, 0.02), gloveMat, 0, -0.29, 0, 'body');
+  el.add(fore, pad, glove); sh.add(arm, el); upper.add(sh);
+  return { sh, el, arm, L1: 0.29, L2: 0.29 };
 }
-const AL = makeArm(-0.415), AR = makeArm(0.415);
-AL.sh.rotation.set(-1.25, 0, 0.4); AR.sh.rotation.set(-1.3, 0, -0.08);
-const gunPivot = new THREE.Group(); gunPivot.position.set(0.1, 0.34, -0.25); upper.add(gunPivot);
-const botGun = box(0.08, 0.1, 0.65, new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.5 }), 0, 0, -0.3);
-botGun.add(box(0.06, 0.14, 0.07, darkMat, 0, -0.1, 0.05));
-const botMuzzle = new THREE.Object3D(); botMuzzle.position.set(0, 0, -0.35); botGun.add(botMuzzle);
-botMuzzle.add(botFlash);
-gunPivot.add(botGun);
-upper.add(torso, vest, neck);
-botGroup.traverse(o => { if (o.isMesh) o.castShadow = true; });
+const AL = makeArm(-0.2), AR = makeArm(0.2);
+const gunPivot = new THREE.Group(); upper.add(gunPivot);
+const GUN_PIVOT = new THREE.Vector3(0.11, 0.47, -0.1);
+gunPivot.position.copy(GUN_PIVOT);
+const botGun = new THREE.Group(); gunPivot.add(botGun);       // içinde botun o anki silahı
+const botMuzzle = new THREE.Object3D(); botMuzzle.add(botFlash);
+upper.add(pelvis, torso, vest, belt, buckle, pouches, ...shoulders, neck);
 scene.add(botGroup);
-torso.userData.part = vest.userData.part = 'body';
-head.userData.part = 'head';
-const botHitMeshes = [torso, vest, head, LL.thigh, LL.shin, LR.thigh, LR.shin, AL.arm, AR.arm];
+const botHitMeshes = [];
+botGroup.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.userData.part) botHitMeshes.push(o); } });
+// Elleri silahın kabzasına ve ön tutamağına götür (iki kemikli IK)
+const _ik = { d: new THREE.Vector3(), u: new THREE.Vector3(), w: new THREE.Vector3(), E: new THREE.Vector3(), f: new THREE.Vector3(), q: new THREE.Quaternion(), qi: new THREE.Quaternion(), down: new THREE.Vector3(0, -1, 0), T: new THREE.Vector3() };
+const POLE_R = new THREE.Vector3(0.7, -1, 0.25).normalize(), POLE_L = new THREE.Vector3(-0.8, -1, 0.1).normalize();
+function solveArm(A, T, pole) {
+  const K = _ik;
+  K.d.subVectors(T, A.sh.position); let d = K.d.length();
+  d = Math.min(Math.max(d, 0.05), A.L1 + A.L2 - 0.002); K.d.normalize();
+  const a = Math.acos(Math.max(-1, Math.min(1, (A.L1 * A.L1 + d * d - A.L2 * A.L2) / (2 * A.L1 * d))));
+  K.w.copy(pole).addScaledVector(K.d, -pole.dot(K.d)).normalize();
+  K.u.copy(K.d).multiplyScalar(Math.cos(a)).addScaledVector(K.w, Math.sin(a));
+  A.sh.quaternion.setFromUnitVectors(K.down, K.u);
+  K.E.copy(A.sh.position).addScaledVector(K.u, A.L1);
+  K.f.subVectors(T, K.E).normalize();
+  K.q.setFromUnitVectors(K.down, K.f); K.qi.copy(A.sh.quaternion).invert();
+  A.el.quaternion.copy(K.qi).multiply(K.q);
+}
+// Her silahta sağ elin (kabza) ve sol elin (ön tutamak) yeri — silah modelinin kendi ölçüsünde
+const GRIPS = {
+  rifle: [[0, -0.12, 0.14], [0, -0.05, -0.28]], shotgun: [[0, -0.1, 0.12], [0, -0.07, -0.38]], pistol: [[0, -0.15, 0.07], [-0.012, -0.17, 0.065]],
+  sniper: [[0, -0.12, 0.18], [0, -0.06, -0.3]], smg: [[0, -0.12, 0.08], [0, -0.18, -0.1]], double: [[0, -0.09, 0.06], [0, -0.07, -0.33]],
+  lmg: [[0, -0.14, 0.14], [0, -0.03, -0.36]], burst: [[0, -0.11, 0.12], [0, -0.05, -0.25]], revolver: [[0, -0.15, 0.1], [-0.012, -0.17, 0.09]], dmr: [[0, -0.11, 0.14], [0, -0.05, -0.3]],
+};
+let botGrip = GRIPS.rifle, botMag = new THREE.Vector3(0, -0.16, -0.06);
+for (const k in viewModels) addVmArms(k);
+Object.assign(vmSleeveMat, { map: camoSet.map, normalMap: camoSet.normalMap, roughnessMap: camoSet.ormMap, normalScale: new THREE.Vector2(0.8, 0.8) });
+const _gR = new THREE.Vector3(), _gL = new THREE.Vector3();
+function armsToGun() {
+  botGun.updateMatrix(); gunPivot.updateMatrix();
+  _gR.fromArray(botGrip[0]).applyMatrix4(botGun.matrix).applyMatrix4(gunPivot.matrix);
+  if (bot.reloadT > 0 && !bot.dead) _gL.copy(botMag).add(new THREE.Vector3(0, Math.sin(performance.now() / 80) * 0.03 - 0.03, 0)).applyMatrix4(botGun.matrix).applyMatrix4(gunPivot.matrix);
+  else _gL.fromArray(botGrip[1]).applyMatrix4(botGun.matrix).applyMatrix4(gunPivot.matrix);
+  solveArm(AR, _gR, POLE_R); solveArm(AL, _gL, POLE_L);
+}
 
 function resetBotPose() {
   rig.rotation.set(0, 0, 0); rig.position.set(0, 0, 0); body.position.set(0, 0, 0);
-  upper.rotation.set(0, 0, 0); neck.rotation.set(0, 0, 0); gunPivot.rotation.set(0, 0, 0); gunPivot.position.z = -0.25;
+  upper.rotation.set(0, 0, 0); neck.rotation.set(0, 0, 0); gunPivot.rotation.set(0, 0, 0); gunPivot.position.copy(GUN_PIVOT);
   for (const L of [LL, LR]) { L.hip.rotation.set(0, 0, 0); L.knee.rotation.set(0, 0, 0); }
-  AL.sh.rotation.set(-1.25, 0, 0.4); AR.sh.rotation.set(-1.3, 0, -0.08);
+  armsToGun();
 }
 const lerp = (a, b, t) => a + (b - a) * Math.min(1, t);
 function animateBot(dt, info) {
@@ -1050,31 +1318,32 @@ function animateBot(dt, info) {
   }
   // Gövde: zıplama yaylanması, yürürken iniş-çıkış, nefes
   const bob = bot.ground ? Math.abs(Math.sin(ph)) * 0.05 * amt : 0;
-  body.position.y = bob - bot.land * 0.16 + Math.sin(t * 2.2) * 0.008 - (bot.crouch || 0) * 0.25;
+  body.position.y = bob - bot.land * 0.2 + Math.sin(t * 2.2) * 0.008 - (bot.crouch || 0) * 0.4;
   if (bot.crouch > 0.05 && bot.ground) for (const L of [LL, LR]) { L.hip.rotation.x += 0.9 * bot.crouch; L.knee.rotation.x -= 1.5 * bot.crouch; }
   // Bel: hareket yönüne eğilme + nişan + geri tepme + vurulma sarsıntısı
   upper.rotation.x = lerp(upper.rotation.x, -0.12 * fwd * amt + aimPitch * 0.5 + bot.kick * 0.12 + bot.flinch * 0.35, dt * 14);
   upper.rotation.z = lerp(upper.rotation.z, -0.1 * side * amt + Math.sin(ph) * 0.03 * amt + bot.flinch * 0.12 * bot.flinchDir, dt * 12);
   upper.rotation.y = lerp(upper.rotation.y, Math.sin(ph) * 0.06 * amt, dt * 10);
   neck.rotation.x = lerp(neck.rotation.x, aimPitch * 0.5, dt * 10);
-  gunPivot.position.z = -0.25 + bot.kick * 0.07;
-  gunPivot.rotation.x = bot.kick * 0.15 + (bot.reloadT > 0 ? -0.6 : 0);
-  AL.sh.rotation.x = lerp(AL.sh.rotation.x, bot.reloadT > 0 ? -0.6 + Math.sin(t * 12) * 0.2 : -1.25, dt * 10);
+  gunPivot.position.z = GUN_PIVOT.z + bot.kick * 0.06;
+  gunPivot.rotation.x = lerp(gunPivot.rotation.x, bot.kick * 0.12 + (bot.reloadT > 0 ? -0.45 : 0), dt * 14);
+  gunPivot.rotation.z = lerp(gunPivot.rotation.z, bot.reloadT > 0 ? 0.5 : 0, dt * 10);
   bot.kick = Math.max(0, bot.kick - dt * 10);
   bot.flinch = Math.max(0, bot.flinch - dt * 5);
   bot.land = Math.max(0, bot.land - dt * 5);
+  armsToGun();
 }
 function animateBotDeath(dt) {
   bot.deathT += dt;
   const k = Math.min(1, bot.deathT / 0.7), e = k * k;
   // Önce dizlerin üstüne çöker, sonra yana-arkaya devrilir
   for (const L of [LL, LR]) { L.knee.rotation.x = lerp(L.knee.rotation.x, -1.6, dt * 10); L.hip.rotation.x = lerp(L.hip.rotation.x, 1.1, dt * 8); }
-  body.position.y = lerp(body.position.y, -0.28, dt * 8);
+  body.position.y = lerp(body.position.y, -0.5, dt * 8);
   upper.rotation.x = lerp(upper.rotation.x, 0.5, dt * 6);
   rig.rotation.x = 1.35 * e; rig.rotation.z = 0.35 * e * bot.flinchDir;
   rig.position.y = -0.1 * e;
   gunPivot.rotation.x = lerp(gunPivot.rotation.x, 1.2, dt * 6);
-  AR.sh.rotation.x = lerp(AR.sh.rotation.x, -0.2, dt * 6); AL.sh.rotation.x = lerp(AL.sh.rotation.x, 0.2, dt * 6);
+  armsToGun();
 }
 
 // ---------------- DURUM ----------------
@@ -1095,6 +1364,7 @@ function resetRound() {
   const M = curMode();
   if (M === 'gun') player.weapon = GUN_LADDER[Math.min(score.you, GUN_LADDER.length - 1)];
   else if (!owns(player.weapon)) player.weapon = 'rifle';
+  applyGunLook(player.weapon);
   const side = online && !online.host ? -1 : 1;
   player.pos.set(0, 0, 24 * side); player.vy = 0; player.yaw = side === 1 ? 0 : Math.PI; player.pitch = 0; player.hp = 100; player.lastHow = '';
   player.ammo = Object.fromEntries(Object.keys(WEAPONS).map(k => [k, WEAPONS[k].mag])); player.burstLeft = 0; player.nades = 2; player.nadeCD = 0; player.reloadT = 0; player.fireT = 0; player.slideT = 0; player.slideCD = 0; player.eye = EYE;
@@ -1108,10 +1378,11 @@ function resetRound() {
   updateHUD();
 }
 function startMatch(mapI) {
+  applyVmLook();
   applyBotType(online && online.open ? 'soldier' : pickBotType());
   loadMap(mapI ?? (Math.random() < 0.5 ? 0 : 1));
   setOppLabels();
-  score = { you: 0, bot: 0 }; matchHeads = 0; questsDoneThisMatch = []; applySkin(save.skin);
+  score = { you: 0, bot: 0 }; matchHeads = 0; questsDoneThisMatch = [];
   $('feed').innerHTML = '';
   resetRound();
 }
@@ -1243,13 +1514,14 @@ function avatarIcon(canvas, L) {
   g.strokeStyle = '#1a1a1a'; g.lineWidth = W * 0.025; g.lineCap = 'round'; g.beginPath(); g.arc(W / 2, H * 0.55, W * 0.09, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
 }
 function updateProfileCard() {
+  applyVmLook();
   $('profName').textContent = save.profile.name;
   avatarIcon($('profAvatar'), save.profile);
 }
 const SWATCHES = {
   shirt: ['#3b82f6', '#ef4444', '#22c55e', '#f59e0b', '#a855f7', '#ec4899', '#14b8a6', '#f8fafc', '#111827', '#84cc16'],
   pants: ['#1f2937', '#1e3a8a', '#3f3f46', '#78350f', '#14532d', '#f8fafc'],
-  hair:  ['#4a2a1a', '#111111', '#e3c16f', '#b5462f', '#e5e7eb', '#2563eb'],
+  hair:  ['#4a4a3a', '#6b5a3e', '#1f2124', '#5c6650', '#8a7a5a', '#2d3a4a'],
   skin:  ['#f2c79b', '#e0ac7e', '#b07a52', '#6f4a33', '#f5d6b8', '#fde047'],
 };
 function fmtTime(sec) { const m = Math.floor(sec / 60), h = Math.floor(m / 60); return h ? `${h} sa ${m % 60} dk` : `${m} dk`; }
@@ -1299,8 +1571,7 @@ function updateMoney() {
 }
 let shopTab = 'guns';
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => { shopTab = t.dataset.tab; renderShop(); });
-function gunIcon(id, color) {
-  const shapes = {
+const GUN_SHAPES = {
     rifle: '<rect x="10" y="26" width="120" height="14" rx="3"/><rect x="130" y="30" width="40" height="5"/><rect x="50" y="40" width="12" height="22" rx="2"/><rect x="0" y="28" width="22" height="22" rx="3"/>',
     pistol: '<rect x="50" y="22" width="80" height="16" rx="3"/><rect x="60" y="38" width="20" height="34" rx="4" transform="rotate(-10 70 38)"/>',
     shotgun: '<rect x="20" y="28" width="150" height="10" rx="3"/><rect x="60" y="38" width="60" height="9" rx="3"/><rect x="0" y="26" width="40" height="22" rx="4"/>',
@@ -1311,8 +1582,52 @@ function gunIcon(id, color) {
     revolver: '<rect x="70" y="26" width="90" height="9" rx="3"/><rect x="50" y="22" width="30" height="20" rx="6"/><rect x="40" y="26" width="16" height="12" rx="2"/><rect x="36" y="36" width="18" height="34" rx="5" transform="rotate(-12 45 36)"/>',
     dmr: '<rect x="20" y="30" width="95" height="12" rx="3"/><rect x="115" y="33" width="60" height="5"/><rect x="50" y="20" width="36" height="8" rx="4"/><rect x="0" y="30" width="26" height="20" rx="3"/><rect x="62" y="42" width="9" height="16" rx="2"/>',
     sniper: '<rect x="20" y="30" width="80" height="11" rx="3"/><rect x="100" y="33" width="78" height="5"/><rect x="40" y="18" width="50" height="9" rx="4"/><rect x="0" y="30" width="26" height="20" rx="3"/><rect x="58" y="41" width="9" height="16" rx="2"/>',
-  };
-  return `<svg width="180" height="70" viewBox="0 0 180 75" fill="${color}">${shapes[id]}</svg>`;
+};
+function gunIcon(id, color) { return `<svg width="180" height="70" viewBox="0 0 180 75" fill="${color}">${GUN_SHAPES[id]}</svg>`; }
+const WS_PATTERNS = `<defs>
+  <pattern id="p_digital" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#5d6b7a"/><rect width="8" height="4" fill="#3b4654"/><rect x="8" y="8" width="8" height="4" fill="#232a33"/><rect x="4" y="12" width="4" height="4" fill="#8a98a8"/><rect x="12" y="2" width="4" height="4" fill="#8a98a8"/></pattern>
+  <pattern id="p_carbon" width="8" height="8" patternUnits="userSpaceOnUse"><rect width="8" height="8" fill="#141518"/><rect width="4" height="4" fill="#33363c"/><rect x="4" y="4" width="4" height="4" fill="#33363c"/></pattern>
+  <linearGradient id="p_flame" x1="1" x2="0"><stop offset="0" stop-color="#ffe08a"/><stop offset=".35" stop-color="#ff8a1e"/><stop offset=".75" stop-color="#b3200a"/><stop offset="1" stop-color="#1a1a1a"/></linearGradient>
+  <linearGradient id="p_diamond" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e0fbff"/><stop offset=".4" stop-color="#7fd8f5"/><stop offset=".6" stop-color="#d6f6ff"/><stop offset="1" stop-color="#5fb8dc"/></linearGradient>
+</defs>`;
+function wsIcon(gun, ws) {
+  return `<svg width="180" height="70" viewBox="0 0 180 75">${WS_PATTERNS}<g fill="url(#p_${ws})" stroke="rgba(0,0,0,.35)" stroke-width="1" ${ws === 'flame' || ws === 'diamond' ? `style="filter:drop-shadow(0 0 4px ${ws === 'flame' ? '#ff7a1a' : '#7fe3ff'})"` : ''}>${GUN_SHAPES[gun]}</g></svg>`;
+}
+let wsSel = 'rifle';
+function renderWSkins() {
+  const guns = WEAPON_ORDER.filter(owns);
+  if (!guns.includes(wsSel)) wsSel = guns[0];
+  const mine = save.wskins[wsSel] || [], eq = save.wskin[wsSel] || null;
+  const chips = `<div class="wsChips">${guns.map(g => `<button class="btn chip ${g === wsSel ? 'sel' : ''}" data-wsgun="${g}">${WEAPONS[g].name}${save.wskin[g] ? ' ★' : ''}</button>`).join('')}</div>`;
+  const general = SKINS.find(x => x.id === save.skin) || SKINS[0];
+  const cards = [`<div class="card small ${!eq ? 'owned' : ''}">
+      <h3 style="color:${hex(general.accent)}">GENEL</h3>
+      <div class="icon">${gunIcon(wsSel, general.camo ? '#5b6b3a' : hex(general.body))}</div>
+      <div class="req">Görünümler sekmesindeki: ${general.name}</div>
+      ${!eq ? `<button class="btn have">✓ KULLANILIYOR</button>` : `<button class="btn" data-wsoff="1">KULLAN</button>`}</div>`]
+    .concat(WSKINS.map(ws => {
+      const have = mine.includes(ws.id), on = eq === ws.id, locked = save.level < ws.level;
+      let btn;
+      if (on) btn = `<button class="btn have">✓ KULLANILIYOR</button>`;
+      else if (have) btn = `<button class="btn" data-wsequip="${ws.id}">KULLAN</button>`;
+      else if (locked) btn = `<button class="btn cant">🔒 SEVİYE ${ws.level} GEREKLİ</button>`;
+      else btn = `<button class="btn buy ${save.money >= ws.price ? '' : 'cant'}" data-wsbuy="${ws.id}">SATIN AL · ${ws.price}</button>`;
+      return `<div class="card small ${on ? 'owned' : ''} ${locked && !have ? 'locked' : ''}">
+        <h3 style="color:${ws.color}">${ws.name}</h3>
+        <div class="icon">${wsIcon(wsSel, ws.id)}</div>
+        <div class="req">${ws.desc} · Seviye ${ws.level}+</div>${btn}</div>`;
+    }));
+  $('shopGrid').innerHTML = chips + `<div class="wsCards">${cards.join('')}</div><div class="wsNote">Bu görünümler sadece <b>${WEAPONS[wsSel].name}</b> için. Her silaha ayrı alınır.</div>`;
+  document.querySelectorAll('[data-wsgun]').forEach(b => b.onclick = () => { wsSel = b.dataset.wsgun; renderShop(); });
+  document.querySelectorAll('[data-wsoff]').forEach(b => b.onclick = () => { delete save.wskin[wsSel]; writeSave(); applyGunLook(player.weapon); toast('Genel görünüme dönüldü'); renderShop(); });
+  document.querySelectorAll('[data-wsequip]').forEach(b => b.onclick = () => { save.wskin[wsSel] = b.dataset.wsequip; writeSave(); applyGunLook(player.weapon); toast('Görünüm takıldı'); renderShop(); });
+  document.querySelectorAll('[data-wsbuy]').forEach(b => b.onclick = () => {
+    const ws = WSKINS.find(x => x.id === b.dataset.wsbuy);
+    if (save.level < ws.level) return;
+    if (save.money < ws.price) { toast(`Yeterli paran yok (${ws.price - save.money} daha lazım)`); return; }
+    save.money -= ws.price; (save.wskins[wsSel] ||= []).push(ws.id); save.wskin[wsSel] = ws.id; writeSave(); applyGunLook(player.weapon);
+    toast(`${WEAPONS[wsSel].name} için ${ws.name} görünümü alındı ve takıldı!`); beepSafe(); renderShop();
+  });
 }
 function skinIcon(sk) {
   const body = sk.camo ? 'url(#camo)' : hex(sk.body);
@@ -1339,12 +1654,12 @@ function renderSkins() {
       <div class="req">${sk.price ? `Seviye ${sk.level}+ · ${sk.price} para` : 'Ücretsiz'}</div>${btn}</div>`;
   }).join('');
   document.querySelectorAll('[data-equip]').forEach(b => b.onclick = () => {
-    save.skin = b.dataset.equip; writeSave(); applySkin(save.skin); toast('Görünüm değiştirildi'); renderShop();
+    save.skin = b.dataset.equip; writeSave(); applyGunLook(player.weapon); toast('Görünüm değiştirildi'); renderShop();
   });
   document.querySelectorAll('[data-skin]').forEach(b => b.onclick = () => {
     const sk = SKINS.find(x => x.id === b.dataset.skin);
     if (save.money < sk.price) { toast(`Yeterli paran yok (${sk.price - save.money} daha lazım)`); return; }
-    save.money -= sk.price; save.skins.push(sk.id); save.skin = sk.id; writeSave(); applySkin(sk.id);
+    save.money -= sk.price; save.skins.push(sk.id); save.skin = sk.id; writeSave(); applyGunLook(player.weapon);
     toast(`${sk.name} görünümü alındı ve takıldı!`); beepSafe(); renderShop();
   });
 }
@@ -1352,7 +1667,9 @@ function renderShop() {
   updateMoney();
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('sel', t.dataset.tab === shopTab));
   $('shopGrid').classList.toggle('wrap', shopTab === 'skins');
+  $('shopGrid').classList.toggle('ws', shopTab === 'wskins');
   if (shopTab === 'skins') return renderSkins();
+  if (shopTab === 'wskins') return renderWSkins();
   $('shopGrid').innerHTML = SHOP.map(it => {
     const W = WEAPONS[it.id], have = owns(it.id), afford = save.money >= it.price;
     const btn = have ? `<button class="btn have">✓ SENDE VAR</button>`
@@ -1378,7 +1695,7 @@ function renderShop() {
   });
 }
 function beepSafe() { initAudio(); beep(880, 0.1, 0.15, 'triangle'); setTimeout(() => beep(1320, 0.12, 0.15, 'triangle'), 90); }
-updateMoney(); applySkin(save.skin);
+updateMoney(); applyGunLook(player.weapon);
 function toMenu() { if (document.pointerLockElement) document.exitPointerLock(); updateMoney(); updateQuestBadge(); state = 'menu'; hud.classList.add('hidden'); $('menu').classList.remove('hidden'); setCenter(''); }
 
 // ---------------- OYUNCU SİLAHI ----------------
@@ -1393,7 +1710,7 @@ function switchWeapon(w) {
   if (player.weapon === w || state === 'menu') return;
   if (curMode() === 'gun') { toast('Silah Oyunu\'nda silah değiştirilemez'); return; }
   if (!owns(w)) { toast(`${WEAPONS[w].name} sende yok — mağazadan satın al`); return; }
-  player.weapon = w; player.reloadT = 0; player.fireT = 0.3; player.burstLeft = 0;
+  player.weapon = w; player.reloadT = 0; player.fireT = 0.3; player.burstLeft = 0; applyGunLook(w);
   stopReloadSfx(); mech('switch'); updateHUD();
 }
 function startReload() {
@@ -1493,7 +1810,7 @@ function throwGrenade() {
   updateHUD();
 }
 function botThrow(target) {
-  const origin = new THREE.Vector3(bot.pos.x, 1.4, bot.pos.z);
+  const origin = new THREE.Vector3(bot.pos.x, 1.6, bot.pos.z);
   const T = 1.05;
   const aim = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 3, 0, (Math.random() - 0.5) * 3));
   const vel = new THREE.Vector3((aim.x - origin.x) / T, (aim.y + 0.1 - origin.y) / T + 0.5 * G * T, (aim.z - origin.z) / T);
@@ -1860,17 +2177,32 @@ function pickBotType() {
   return lastBotType;
 }
 // Botun görünüşünü tipine göre değiştir (renk, vizör, silah)
-const botGunGeos = {
-  rifle:   new THREE.BoxGeometry(0.08, 0.1, 0.65).translate(0, 0, 0),
-  shotgun: new THREE.BoxGeometry(0.1, 0.11, 0.8).translate(0, 0, -0.07),
-  sniper:  new THREE.BoxGeometry(0.07, 0.09, 1.05).translate(0, 0, -0.2),
-  smg:     new THREE.BoxGeometry(0.08, 0.1, 0.42).translate(0, 0, 0.1),
-};
-const botScope = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.28, 10), new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.4 }));
-botScope.rotation.x = Math.PI / 2; botScope.position.set(0, 0.09, -0.05);
+// Botların elindeki gerçek silah modelleri (oyuncunun silahlarıyla aynı modeller, kendi malzemeleriyle)
+const botGunMetal = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.85, roughness: 1, roughnessMap: gunFinishSet.ormMap, metalnessMap: gunFinishSet.ormMap, normalMap: gunFinishSet.normalMap });
+const botGunPoly = new THREE.MeshStandardMaterial({ color: 0x1d1d1b, roughness: 1, roughnessMap: polySet.ormMap, normalMap: polySet.normalMap });
+const BOT_GUN_MAKERS = { rifle: makeRifle, shotgun: makeShotgun, sniper: makeSniper, smg: makeSMG };
+const BOT_MAGS = { rifle: [0, -0.2, -0.05], shotgun: [0.04, -0.06, 0.0], sniper: [0, -0.19, -0.02], smg: [0, -0.26, -0.1] };
+const botGunModels = {};
+for (const k in BOT_GUN_MAKERS) {
+  const g = BOT_GUN_MAKERS[k]();
+  g.traverse(o => { if (o.isMesh) { o.material = o.material === gunMat2 ? botGunPoly : botGunMetal; o.castShadow = true; } });
+  g.scale.setScalar(0.85); g.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(g);
+  g.userData.backZ = bb.max.z;
+  botGunModels[k] = g;
+}
 // Nişancının dürbün parıltısı: nişan alırken uzaktan görünür (oyuncuya uyarı)
+const botScope = new THREE.Object3D(); botScope.position.set(0, 0.095, -0.17); botGunModels.sniper.add(botScope);
 const glint = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xd6f5ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-glint.position.set(0, 0, -0.16); glint.scale.setScalar(0.01); botScope.add(glint);
+glint.scale.setScalar(0.01); botScope.add(glint);
+function setBotGun(kind) {
+  const g = botGunModels[kind] || botGunModels.rifle;
+  botGun.clear(); botGun.add(g);
+  botGun.position.set(0, 0, -g.userData.backZ * 0.85);
+  g.userData.muzzle.add(botMuzzle);
+  botGrip = GRIPS[kind] || GRIPS.rifle; botMag.fromArray(BOT_MAGS[kind] || BOT_MAGS.rifle);
+}
+setBotGun('rifle');
 // Karakterin renklerini değiştir (profil, arkadaşının karakteri)
 function applyLook(L) {
   const ok = c => /^#[0-9a-f]{6}$/i.test(c || '');
@@ -1878,16 +2210,14 @@ function applyLook(L) {
   pantsMat.color.set(ok(L.pants) ? L.pants : LOOK_DEFAULT.pants);
   hairMat.color.set(ok(L.hair) ? L.hair : LOOK_DEFAULT.hair);
   const sk = ok(L.skin) ? L.skin : LOOK_DEFAULT.skin;
-  skinMat.color.set(sk); drawFace(sk);
+  skinMat.color.set(sk);
 }
 function applyBotType(id) {
-  pantsMat.color.setHex(0x2a2d35); hairMat.color.setHex(0x4a2a1a); skinMat.color.setHex(0xe0b08a); drawFace('#f2c79b');
+  pantsMat.color.setHex(0x55574a); hairMat.color.setHex(0x4a4a3a); skinMat.color.setHex(0xd2a07c);
   const T = BOT_TYPES[id] || BOT_TYPES.soldier;
   bot.type = id; bot.T = T;
-  redMat.color.setHex(T.color); visorMat.emissive.setHex(T.visor);
-  botGun.geometry = botGunGeos[T.gun];
-  botMuzzle.position.z = id === 'sniper' ? -0.75 : id === 'rusher' ? -0.47 : id === 'trickster' ? -0.11 : -0.35;
-  if (id === 'sniper') botGun.add(botScope); else botGun.remove(botScope);
+  redMat.color.setHex(T.color).lerp(new THREE.Color(0x6a6c58), 0.45); visorMat.emissive.setHex(T.visor);
+  setBotGun(T.gun);
   glint.scale.setScalar(0.01);
 }
 
@@ -1899,7 +2229,7 @@ function updateBot(dt) {
   if (bot.dead) { animateBotDeath(dt); return; }
   if (state !== 'playing') return;
 
-  const botEye = tmpA.set(bot.pos.x, bot.pos.y + 1.32, bot.pos.z);
+  const botEye = tmpA.set(bot.pos.x, bot.pos.y + 1.62, bot.pos.z);
   const pEye = tmpB.set(player.pos.x, player.pos.y + player.eye - 0.1, player.pos.z);
   const canSee = lineOfSight(botEye, pEye);
   const toP = new THREE.Vector2(player.pos.x - bot.pos.x, player.pos.z - bot.pos.z);
@@ -1993,7 +2323,7 @@ function updateBot(dt) {
   const vx = (bot.pos.x - px) / dt, vz = (bot.pos.z - pz) / dt, spd = Math.hypot(vx, vz);
   const fx = -Math.sin(bot.yaw), fz = -Math.cos(bot.yaw);
   const fwdC = spd > 0.1 ? (vx * fx + vz * fz) / spd : 0, sideC = spd > 0.1 ? (vx * -fz + vz * fx) / spd : 0;
-  const aimPitch = Math.atan2((player.pos.y + player.eye) - (bot.pos.y + 1.3), Math.max(1, dist));
+  const aimPitch = Math.atan2((player.pos.y + player.eye) - (bot.pos.y + 1.6), Math.max(1, dist));
   animateBot(dt, { fwd: fwdC, side: sideC, speed: spd, aimPitch });
 
   // Ateş
@@ -2243,7 +2573,7 @@ function loop() {
       botGroup.rotation.set(0, botGroup.rotation.y + dt * 0.6, 0);
       camera.fov = 40; camera.updateProjectionMatrix();
       const off = Math.tan(THREE.MathUtils.degToRad(20)) * camera.aspect * 4.4 * 0.48;   // karakter ekranın sol çeyreğinde
-      camera.position.set(bp.x + off, 1.05, bp.z + 4.4); camera.lookAt(bp.x + off, 0.78, bp.z);
+      camera.position.set(bp.x + off * 1.1, 1.2, bp.z + 4.9); camera.lookAt(bp.x + off * 1.1, 0.95, bp.z);
       for (let i = 0; i < 2; i++) animateBot(dt / 2, { fwd: 0, side: 0, speed: 0, aimPitch: 0 });
     } else {
       if (camera.fov !== 75) { camera.fov = 75; camera.updateProjectionMatrix(); }
@@ -2261,7 +2591,8 @@ function loop() {
   if (hitTimer > 0) { hitTimer -= dt; if (hitTimer <= 0) $('hitmarker').style.opacity = 0; }
   updateEffects(dt);
   updateListener();
-  if (composer && settings.quality === 'high') composer.render(); else renderer.render(scene, camera);
+  if (gradePass) gradePass.uniforms.time.value = (performance.now() / 1000) % 100;
+  if (composer) composer.render(); else renderer.render(scene, camera);
   if (settings.showFps) { fpsN++; fpsT += clock.elapsedTime - (fpsLast || 0); fpsLast = clock.elapsedTime; if (fpsT >= 0.5) { $('fps').textContent = Math.round(fpsN / fpsT) + ' FPS'; fpsN = 0; fpsT = 0; } }
 }
 bot.pos.set(0, 0, -24); botGroup.rotation.y = Math.PI;
